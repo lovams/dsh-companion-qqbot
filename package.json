@@ -1,0 +1,64 @@
+{
+  "name": "dsh-friend-preset",
+  "version": "0.2.0",
+  "description": "伴侣模式：为 DeepSeek Harness 增加带人设卡、好感度、关系破裂、每日情绪、长期记忆与空闲分析的伴侣 agent 预设。",
+  "type": "module",
+  "main": "./index.js",
+  "icon": "./icon.svg",
+  "exports": {
+    ".": "./index.js",
+    "./agent": "./agent.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "agent.js",
+    "client.js",
+    "lib/",
+    "cordis.patch.yml",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "dsh-bundle",
+    "agent-preset",
+    "companion",
+    "persona"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lovams/dsh-companion-qqbot.git"
+  },
+  "engines": {
+    "node": ">=20",
+    "dsh": ">=0.2.2-rc.1"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web"
+    },
+    "engines": {
+      "dsh": ">=0.2.2-rc.1"
+    },
+    "compatibility": {
+      "dshReleases": {
+        "0.2.2-rc.1": "compatible",
+        "0.2.2-rc.2": "compatible",
+        "0.2.2-rc.3": "compatible"
+      },
+      "note": "已验证 DSH 0.2.2-rc.3（Windows 桌面内嵌运行时）。依赖 system-prompt 片段函数、settings.section 席位、自建 webServer 设置桥、credentials 与 llm.stream；宿主大版本升级后请重新验收。"
+    }
+  }
+}

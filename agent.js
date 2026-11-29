@@ -1,0 +1,171 @@
+/**
+ * 伴侣模式 · 预设内插件（`dsh-friend-preset/agent`）。
+ *
+ * 只做两件事，并且都限制在本 agent 作用域内，不影响其它会话：
+ *   1. 注册动态系统提示词片段（固定条目 → 人设 → 状态 → 记忆 → 规则）
+ *   2. 注册 `companion_speak` 语音工具（仅语音总开关打开时对模型可见）
+ */
+import path from 'node:path'
+
+import { createStore, resolveDataDir } from './lib/store.js'
+import { buildPromptText, SECTION_NAME, SECTION_ORDER } from './lib/prompt.js'
+import { toneIds } from './lib/tones.js'
+import { createTtsEngine, keyChain } from './lib/tts.js'
+import { nextActionText, ensureDeliverable, QQ_SEND_TOOL, resolveOutboundDir, qqPluginHome } from './lib/voice.js'
+
+export const name = 'companion-prompt'
+
+/** 需要 systemPrompt 注册片段，需要 tools 注册语音工具。 */
+export const inject = ['systemPrompt', 'tools']
+
+export function apply(ctx, config = {}) {
+  const dir = resolveDataDir(config)
+  let logger
+  try {
+    logger = ctx.logger?.('companion-mode')
+  } catch {
+    logger = undefined
+  }
+  const store = createStore({ dir, logger })
+  const now = typeof config.now === 'function' ? config.now : Date.now
+
+  const getService = (key) => {
+    try {
+      return ctx.get(key)
+    } catch {
+      return undefined
+    }
+  }
+
+  const engine = createTtsEngine({
+    logger,
+    getApiKey: async (scriptId) => {
+      const credentials = getService('credentials')
+      if (!credentials?.resolve) return undefined
+      for (const ref of keyChain(scriptId)) {
+        try {
+          const resolved = await credentials.resolve(ref)
+          if (resolved?.value) return resolved.value
+        } catch {}
+      }
+      return undefined
+    },
+  })
+
+  // ── 动态提示词片段 ────────────────────────────────────────────────────────
+  ctx.effect(
+    () =>
+      ctx.systemPrompt.section({
+        name: SECTION_NAME,
+        order: SECTION_ORDER,
+        // 人设卡正文是用户自由输入，可能包含 {{…}}；关掉插值避免组装报错。
+        interpolate: false,
+        text: () => {
+          try {
+            return buildPromptText(store.read())
+          } catch (error) {
+            logger?.warn?.(`companion-mode: 组装提示词失败：${error?.message ?? error}`)
+            return ''
+          }
+        },
+      }),
+    'companion-mode: prompt section',
+  )
+
+  // ── 语音工具 ──────────────────────────────────────────────────────────────
+  const speakTool = {
+    name: 'companion_speak',
+    description:
+      `把一句话合成为语音文件并落盘，返回 file_path。可用 \`tone\` 选一种预设语气（见系统提示词里的语气菜单），不传就用设置页的默认语气。**它不负责发送**：拿到 file_path 后，你必须再调用 ${QQ_SEND_TOOL} 把这个文件发出去（QQ 会话），或者用 present 交付。只在对方要求语音、或这句话用声音表达更自然时使用；一次只发一小段（一两句）。失败时不要反复重试，改用文字继续。`,
+    parameters: {
+      type: 'object',
+      properties: {
+        text: {
+          type: 'string',
+          description: '要合成的文本，一到两句，不要带 Markdown、表情符号或括号里的语气标注。',
+        },
+        tone: {
+          type: 'string',
+          enum: toneIds(),
+          description: '语气预设 id（见系统提示词的「可用语气」）。省略则用设置页的默认语气。',
+        },
+      },
+      required: ['text'],
+      additionalProperties: false,
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: true,
+        properties: {
+          ok: { type: 'boolean' },
+          file_path: { type: 'string' },
+          bytes: { type: 'integer' },
+          channel: { type: 'string' },
+          next_action: { type: 'string' },
+        },
+        required: ['ok', 'file_path', 'bytes', 'next_action'],
+      },
+      render: (_args, value) => [
+        {
+          type: 'text',
+          text: `语音已生成：${value?.file_path ?? '(未知路径)'}（${value?.bytes ?? 0} 字节）。${
+            value?.next_action ?? `请调用 ${QQ_SEND_TOOL} 发送这个文件。`
+          }`,
+        },
+      ],
+    },
+    async execute(args) {
+      const snapshot = store.read()
+      const voice = snapshot.ui.voice
+      if (!voice.enabled) throw new Error('语音功能未开启，请先在「伴侣模式 → 语音」里打开总开关')
+      const text = String(args?.text ?? '').trim()
+      if (!text) throw new Error('text 不能为空')
+      const outbound = resolveOutboundDir({ dataDir: dir, home: config.home })
+      let result
+      try {
+        result = await engine.synthesizeToFile({
+          text,
+          tone: args?.tone,
+          voice,
+          audioRefs: snapshot.audioRefs,
+          dir: outbound.dir,
+          now,
+        })
+      } catch (error) {
+        throw new Error(`语音合成失败：${error instanceof Error ? error.message : String(error)}`)
+      }
+      // 兜底：QQ 的发送白名单只认 media 根，越界的路径先搬进去再说。
+      const deliverable =
+        outbound.channel === 'qqbot'
+          ? ensureDeliverable({ file: result.file, root: path.join(qqPluginHome(config.home), 'media') })
+          : { file: result.file, moved: false }
+      return {
+        ok: true,
+        file_path: deliverable.file,
+        bytes: result.bytes,
+        channel: outbound.channel,
+        next_action: nextActionText(outbound.channel, deliverable.file),
+      }
+    },
+    presentCall: (args) => ({ card: 'generic', title: '合成语音', kind: 'other', rawInput: args }),
+  }
+
+  ctx.effect(
+    () =>
+      ctx.tools.register(speakTool, {
+        when: () => {
+          try {
+            return store.read()?.ui?.voice?.enabled === true
+          } catch {
+            return false
+          }
+        },
+      }),
+    'companion-mode: speak tool',
+  )
+
+  logger?.info?.(`companion-mode: 预设插件已挂载（数据目录 ${dir}）`)
+}
+
+export default { name, inject, apply }

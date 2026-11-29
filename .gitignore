@@ -1,0 +1,29 @@
+# 依赖与构建产物（本包不打包任何第三方运行时依赖）
+node_modules/
+dist/
+build/
+
+# 测试/调试临时文件
+*.log
+.test.out
+.preview.*
+*.tmp
+*.bak
+
+# 打包产物（npm pack / 手工压缩）
+*.tgz
+*.zip
+
+# 运行时数据：插件默认写 $DSH_HOME/companion-mode/，万一 dataDir 指到仓库里也别提交
+store.json
+store.corrupt-*.json
+audio/
+
+# 本机开发记录（含本机路径），不随公开仓库发布
+STATE.md
+
+# 编辑器 / 系统
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
