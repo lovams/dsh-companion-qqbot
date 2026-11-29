@@ -1,4 +1,4 @@
-# 伴侣模式（dsh-friend-preset）bundle patch
+# 伴侣模式（dsh-companion-qqbot）bundle patch
 #
 # 两行：
 #   1. companion-mode            宿主侧插件：状态存储、空闲分析调度、设置页 HTTP 桥。
@@ -9,7 +9,7 @@
 # `tools.restrict()`，也不注册 `complete: true` 的提示词片段。
 - insert:
     - id: companion-mode
-      name: dsh-friend-preset
+      name: dsh-companion-qqbot
 
     - id: preset-companion
       name: '@deepseek-ai/dsh-agent-preset'
@@ -30,7 +30,7 @@
           - id: time-context
             name: '@deepseek-ai/dsh-time-context'
           - id: companion-prompt
-            name: dsh-friend-preset/agent
+            name: dsh-companion-qqbot/agent
           - id: tool-bash
             name: '@deepseek-ai/dsh-tool-bash'
             disabled: !!js process.platform === 'win32'

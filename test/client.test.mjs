@@ -113,7 +113,7 @@ function renderTab(view, tab) {
 
 test('客户端模块：id 与导出形态', () => {
   const { options, exports } = loadClient()
-  assert.equal(options.id, 'dsh-friend-preset')
+  assert.equal(options.id, 'dsh-companion-qqbot')
   assert.equal(typeof exports.apply, 'function')
   assert.deepEqual(exports.inject, ['slots'])
   assert.equal(typeof exports.name, 'string')

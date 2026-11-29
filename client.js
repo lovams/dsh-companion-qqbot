@@ -6,7 +6,7 @@
  * 纯 React 函数组件，无构建步骤，不依赖宿主 UI 组件库。
  */
 window.__ModuleLoader__.load({
-  id: 'dsh-friend-preset',
+  id: 'dsh-companion-qqbot',
   factory: (require) => {
     var module = { exports: {} }
     var exports = module.exports

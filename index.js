@@ -6,7 +6,7 @@
  *   2. 会话消息采集 + 分析调度（每个窗口首条用户消息后 20 分钟触发，每分钟墙钟扫描，重启后补跑）
  *   3. 设置页 HTTP 桥（/api/companion-mode/*）
  *
- * 提示词片段与语音工具在预设内的 `dsh-friend-preset/agent` 里注册，
+ * 提示词片段与语音工具在预设内的 `dsh-companion-qqbot/agent` 里注册，
  * 这样不会污染其它 agent。
  */
 import {

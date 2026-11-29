@@ -1,4 +1,4 @@
-# 伴侣模式 · dsh-friend-preset
+# 伴侣模式 · dsh-companion-qqbot
 
 给 [DeepSeek Harness](https://github.com/deepseek-ai)（下称 DSH）加一个**有人格、会记事**的聊天角色：人设由你写，语气随好感和心情变，聊久了它自己复盘、记住你说过的事；可选把回复合成语音，在 QQ 里发出去。
 
@@ -49,7 +49,7 @@
 4. 点 **安装**，等它跑完（第一次要下载依赖，可能一两分钟）。
 5. 装完点 **立即启用**。
 
-> ⚠️ **不要**只填 `dsh-friend-preset`：那是包名，npm 上没有发布它，只填包名会提示找不到。
+> ⚠️ **不要**只填 `dsh-companion-qqbot`：那是包名，npm 上没有发布它，只填包名会提示找不到。
 
 **Web 版（命令行）**
 
@@ -71,10 +71,10 @@ dsh plugin --profile web add "github:lovams/dsh-companion-qqbot"
    dsh plugin --profile web add "/home/你的用户名/plugins/dsh-companion-qqbot-main"
    ```
 
-   如果拿到的是压缩包 `dsh-friend-preset-0.2.0.tgz`，就直接指向它：
+   如果拿到的是压缩包 `dsh-companion-qqbot-0.2.0.tgz`，就直接指向它：
 
    ```bash
-   dsh plugin --profile web add "/home/你的用户名/plugins/dsh-friend-preset-0.2.0.tgz"
+   dsh plugin --profile web add "/home/你的用户名/plugins/dsh-companion-qqbot-0.2.0.tgz"
    ```
 
 **注意事项**
@@ -123,14 +123,14 @@ dsh plugin --profile web add "github:lovams/dsh-companion-qqbot"
 
 **界面操作**
 
-1. 左侧栏 **插件** → 点开 `dsh-friend-preset` → **卸载**（会让你确认）。
+1. 左侧栏 **插件** → 点开 `dsh-companion-qqbot` → **卸载**（会让你确认）。
 2. 回 **插件** → **添加插件** → 再粘一次 `github:lovams/dsh-companion-qqbot` → **安装** → **立即启用**。
 3. 重启 DSH。
 
 **Web 版（命令行）**
 
 ```bash
-dsh plugin --profile web remove dsh-friend-preset
+dsh plugin --profile web remove dsh-companion-qqbot
 dsh plugin --profile web add "github:lovams/dsh-companion-qqbot"
 ```
 
@@ -144,11 +144,11 @@ dsh plugin --profile web add "github:lovams/dsh-companion-qqbot"
 
 ## 卸载
 
-- 界面操作：**插件** → 打开 `dsh-friend-preset` → **卸载**。
+- 界面操作：**插件** → 打开 `dsh-companion-qqbot` → **卸载**。
 - Web 版（命令行）：
 
   ```bash
-  dsh plugin --profile web remove dsh-friend-preset
+  dsh plugin --profile web remove dsh-companion-qqbot
   ```
 
 卸载**不会**删你的数据。要连数据一起清掉，见[重置数据](#重置数据)。
@@ -177,7 +177,7 @@ dsh plugin --profile web add "github:lovams/dsh-companion-qqbot"
 插件声明的 DSH 版本要求写在 `package.json` 的 `engines.dsh` 里。运行版本不满足时，安装会被拦下来。确实要试，可以加一条版本豁免（官方术语 exemption）：
 
 ```bash
-dsh plugin --profile web allow-version dsh-friend-preset@0.2.0 --dsh-version 0.2.2-rc.1 --accept-risk
+dsh plugin --profile web allow-version dsh-companion-qqbot@0.2.0 --dsh-version 0.2.2-rc.1 --accept-risk
 ```
 
 把 `--dsh-version` 换成你**实际在跑**的那个 DSH 版本号（本仓库验证的是 `0.2.2-rc.3`）。
@@ -342,7 +342,7 @@ dsh plugin --profile web allow-version dsh-friend-preset@0.2.0 --dsh-version 0.2
 <summary>目录结构与测试</summary>
 
 ```
-dsh-friend-preset/
+dsh-companion-qqbot/
   package.json           # dsh.bundle.patch / dsh.client / engines.dsh / MIT
   cordis.patch.yml       # 两行：宿主插件 + 「伴侣模式」预设（工具集与标准预设一致）
   index.js               # 宿主插件：存储、会话采集、调度、设置页桥

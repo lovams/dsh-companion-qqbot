@@ -1,5 +1,5 @@
 {
-  "name": "dsh-friend-preset",
+  "name": "dsh-companion-qqbot",
   "version": "0.2.0",
   "description": "伴侣模式：为 DeepSeek Harness 增加带人设卡、好感度、关系破裂、每日情绪、长期记忆与空闲分析的伴侣 agent 预设。",
   "type": "module",
