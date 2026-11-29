@@ -25,7 +25,7 @@
 | --- | --- |
 | **DSH 0.2.2-rc.1 或更新** | 本插件在 0.2.2-rc.3 上验证。版本太低会装不上，提示 `incompatible-version`。 |
 | **Git** | 从 GitHub 安装要用它下载文件。Windows 装 [Git for Windows](https://git-scm.com/download/win)，装完在终端敲 `git --version` 能出版本号就行。 |
-| **pnpm** | **桌面版不需要**（启动器自带包管理器）。只有命令行版 / Web 版需要 `pnpm` 在 PATH 里。 |
+| **pnpm** | **界面安装不需要**（DSH 自带包管理器）。只有 Web 版 / 命令行安装需要 `pnpm` 在 PATH 里。 |
 | **网络** | 能打开 GitHub。装不上大多数是网络或 Git 的问题，见[出问题了](#出问题了)。 |
 
 > 这个仓库是**公开**的：不用 GitHub 账号，不用登录，也不用任何 token。
@@ -36,7 +36,7 @@
 
 ### 第 1 步 装上插件
 
-**桌面版（推荐，最简单）**
+**界面安装（推荐）**
 
 1. 打开 DSH，左侧栏点 **插件**。
 2. 点 **添加插件**。
@@ -49,17 +49,15 @@
 4. 点 **安装**，等它跑完（第一次要下载依赖，可能一两分钟）。
 5. 装完点 **立即启用**。
 
-> 输入框里填的这段，就是命令行 `dsh plugin add` 后面写的那一段，两种方式完全等价。
->
 > ⚠️ **不要**只填 `dsh-friend-preset`：那是包名，npm 上没有发布它，只填包名会提示找不到。
 
-**命令行版 / Web 版**
+**Web 版（命令行）**
 
 ```bash
-dsh plugin --profile desktop add "github:lovams/dsh-companion-qqbot"
+dsh plugin --profile web add "github:lovams/dsh-companion-qqbot"
 ```
 
-`desktop` 换成你的 profile 名：桌面版是 `desktop`，Web 版一般是 `web`，不确定就看 `~/.dsh/profiles/` 下有哪些目录。
+装的是同一个包，只是 Web 版没有图形安装框，所以用命令。
 
 **让 agent 帮你装**：对 agent 说「用 plugin_manager 安装 github:lovams/dsh-companion-qqbot」。这条需要完全权限，或让它当场请求批准。
 
@@ -68,21 +66,21 @@ dsh plugin --profile desktop add "github:lovams/dsh-companion-qqbot"
 
 1. 打开仓库页面 → **Code** → **Download ZIP**，解压到一个固定位置。解压出来通常叫 `dsh-companion-qqbot-main`，放进 `D:\plugins\` 之后就是 `D:\plugins\dsh-companion-qqbot-main`（改名也行）。
 2. **插件 → 添加插件** → 粘贴**完整的绝对路径** → **安装**。
-3. 命令行等价：
-
-   ```powershell
-   dsh plugin --profile desktop add "D:\plugins\dsh-companion-qqbot-main"
+3. 命令行等价（Web 版）：
+   ```bash
+   dsh plugin --profile web add "/home/你的用户名/plugins/dsh-companion-qqbot-main"
    ```
 
    如果拿到的是压缩包 `dsh-friend-preset-0.2.0.tgz`，就直接指向它：
 
-   ```powershell
-   dsh plugin --profile desktop add "D:\plugins\dsh-friend-preset-0.2.0.tgz"
+   ```bash
+   dsh plugin --profile web add "/home/你的用户名/plugins/dsh-friend-preset-0.2.0.tgz"
    ```
 
 **注意事项**
 
 - 必须是**绝对路径**，而且指向**包含 `package.json` 的那一层**。ZIP 解开后如果外面还套了一层同名目录，别指错（指进去一层）。
+- Windows 写盘符路径（`D:\plugins\…`），Linux / WSL 写 POSIX 路径（`/home/…`），不要混用。
 - 从本地目录安装等于「指向这个文件夹的链接」：以后改代码，重启 DSH 就生效，不用重装；但**换个位置就要重新装**。
 - 本地目录不要放在会被清理的临时目录里，否则插件会「文件不见了」。
 
@@ -123,17 +121,17 @@ dsh plugin --profile desktop add "github:lovams/dsh-companion-qqbot"
 
 从 GitHub 安装的插件，插件页里**不会**出现「更新」按钮（那个按钮是给 npm 上发布的插件用的）。更新方式就是**先卸载、再重装** —— 重装会拉取仓库默认分支的最新代码。
 
-**桌面版**
+**界面操作**
 
 1. 左侧栏 **插件** → 点开 `dsh-friend-preset` → **卸载**（会让你确认）。
 2. 回 **插件** → **添加插件** → 再粘一次 `github:lovams/dsh-companion-qqbot` → **安装** → **立即启用**。
 3. 重启 DSH。
 
-**命令行**
+**Web 版（命令行）**
 
 ```bash
-dsh plugin --profile desktop remove dsh-friend-preset
-dsh plugin --profile desktop add "github:lovams/dsh-companion-qqbot"
+dsh plugin --profile web remove dsh-friend-preset
+dsh plugin --profile web add "github:lovams/dsh-companion-qqbot"
 ```
 
 **为什么必须先卸载**：同一个包还装着的时候再装一次，会被判为 `already-installed` 直接拒绝；先卸载也是为了让新的代码文件真正替换掉旧的。
@@ -146,11 +144,11 @@ dsh plugin --profile desktop add "github:lovams/dsh-companion-qqbot"
 
 ## 卸载
 
-- 桌面版：**插件** → 打开 `dsh-friend-preset` → **卸载**。
-- 命令行：
+- 界面操作：**插件** → 打开 `dsh-friend-preset` → **卸载**。
+- Web 版（命令行）：
 
   ```bash
-  dsh plugin --profile desktop remove dsh-friend-preset
+  dsh plugin --profile web remove dsh-friend-preset
   ```
 
 卸载**不会**删你的数据。要连数据一起清掉，见[重置数据](#重置数据)。
@@ -165,7 +163,7 @@ dsh plugin --profile desktop add "github:lovams/dsh-companion-qqbot"
 | `already-installed` | 这个包已经装过了 | 要更新就先卸载再装，见[更新](#更新) |
 | 无法访问 GitHub / 连接 GitHub 超时 | 网络拉不到仓库 | 挂代理后重试，或用第 1 步里「拉不动 GitHub 时」的本地目录 / 压缩包方式 |
 | 找不到包 / pnpm 报 404 | 地址抄错了 | 地址就是 `github:lovams/dsh-companion-qqbot`；先在浏览器打开 <https://github.com/lovams/dsh-companion-qqbot> 确认能访问 |
-| `pnpm: command not found` | 命令行版 / Web 版缺 pnpm | 装 pnpm；桌面版不会出现这个错 |
+| `pnpm: command not found` | Web 版缺 pnpm | 装 pnpm；界面安装不会出现这个错 |
 | 这个包不是插件 / `not-bundle` | 地址指错了 | 确认仓库根目录有 `package.json`，且它就是本仓库 |
 | 路径不存在或不是有效的插件包 | 本地目录路径不对 | 用**绝对路径**，并且指向包含 `package.json` 的那一层目录 |
 | 装好了，但看不到「伴侣模式」 | 宿主代码还没加载 | 重启 DSH，然后**新建**一个会话（旧会话不会变）。还不行就看插件页该包是不是显示「未运行」 |
@@ -179,7 +177,7 @@ dsh plugin --profile desktop add "github:lovams/dsh-companion-qqbot"
 插件声明的 DSH 版本要求写在 `package.json` 的 `engines.dsh` 里。运行版本不满足时，安装会被拦下来。确实要试，可以加一条版本豁免（官方术语 exemption）：
 
 ```bash
-dsh plugin --profile desktop allow-version dsh-friend-preset@0.2.0 --dsh-version 0.2.2-rc.1 --accept-risk
+dsh plugin --profile web allow-version dsh-friend-preset@0.2.0 --dsh-version 0.2.2-rc.1 --accept-risk
 ```
 
 把 `--dsh-version` 换成你**实际在跑**的那个 DSH 版本号（本仓库验证的是 `0.2.2-rc.3`）。
