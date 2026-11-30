@@ -514,6 +514,81 @@ window.__ModuleLoader__.load({
       )
     }
 
+    // ── 回复（沉默） ────────────────────────────────────────────────────────
+    function ReplyTab({ view, run }) {
+      const reply = view.reply ?? {}
+      const bucket = reply.activeBucket ?? {}
+      const enabled = reply.silenceEnabled === true
+      const escalated = bucket.escalated === true
+      const threshold = reply.threshold ?? 1
+      const statusText = !enabled
+        ? '当前已关闭：系统提示词里不会出现任何沉默规则，和 0.2.0 完全一样。'
+        : escalated
+          ? `好感 ${bucket.affection} + 今日情绪 ${bucket.emotion} = ${bucket.score}，不高于 ${threshold}：沉默是默认选择，每一轮另有约 ${bucket.probabilityPct}% 的概率被额外要求「不想接这句话」。`
+          : `好感 ${bucket.affection} + 今日情绪 ${bucket.emotion} = ${bucket.score}，高于 ${threshold}：只走基础规则（话没说完、或对方素质差时可以只回一个空格）。`
+
+      return h(
+        'div',
+        { style: { display: 'flex', flexDirection: 'column', gap: 12 } },
+        h(
+          'div',
+          { style: S.panel },
+          h(
+            'div',
+            { style: S.row },
+            h('h4', { style: S.panelTitle }, '沉默'),
+            h('div', { style: { flex: 1 } }),
+            h(Switch, {
+              checked: enabled,
+              onChange: (value) => run('reply.set', { silenceEnabled: value }),
+              label: '允许对方不回复（推荐勾选）',
+            }),
+          ),
+          h(
+            'p',
+            { style: S.hint },
+            '勾选后，系统提示词里会多一条「可以不回」的规则：话没说完、敷衍的招呼、挑衅之类的消息，它可能只输出一个半角空格（U+0020）就结束这一轮 —— 聊天窗口里不会出现任何消息。',
+          ),
+          h('p', { style: S.hint }, '取消勾选则提示词里一个字都不加。'),
+        ),
+        h(
+          'div',
+          { style: S.panel },
+          h(
+            'div',
+            { style: S.row },
+            h('h4', { style: S.panelTitle }, '当前倾向'),
+            h(
+              'span',
+              { style: S.badge(escalated && enabled ? 'danger' : 'success') },
+              escalated && enabled ? `沉默倾向：提高（约 ${bucket.probabilityPct}%）` : '沉默倾向：只走基础规则',
+            ),
+            h('div', { style: { flex: 1 } }),
+            h('span', { style: S.badge() }, `数据桶：${bucket.name ?? '默认'}`),
+          ),
+          h(
+            'div',
+            { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 8 } },
+            h('div', { style: S.col }, h('span', { style: S.label }, '好感度'), h('strong', null, `${bucket.affection} · ${bucket.affectionLabel ?? ''}`)),
+            h('div', { style: S.col }, h('span', { style: S.label }, '今日情绪'), h('strong', null, `${bucket.emotion} · ${bucket.emotionLabel ?? ''}`)),
+            h('div', { style: S.col }, h('span', { style: S.label }, '合计（好感 + 情绪）'), h('strong', null, String(bucket.score ?? '—'))),
+            h('div', { style: S.col }, h('span', { style: S.label }, '本轮额外沉默概率'), h('strong', null, `${bucket.probabilityPct ?? 0}%`)),
+          ),
+          h('p', { style: S.hint }, statusText),
+          h(
+            'p',
+            { style: S.hint },
+            '概率只在「好感 + 情绪 ≤ 1」时生效：疏远 + 低落 70%、疏远 + 平常 45%、中立 + 低落 20%；关系破裂再 +15%。合计更高时不掷骰，只按基础规则走。',
+          ),
+          h(
+            'p',
+            { style: S.hint },
+            '这一档里被点名的场景（话没说完、敷衍的招呼、挑衅…）本来就更倾向不回；上面的概率是每轮额外再推一把的机会。',
+          ),
+        ),
+      )
+    }
+
     // ── 语音 ────────────────────────────────────────────────────────────────
     function VoiceTab({ view, run, busy }) {
       const voice = view.voice
@@ -903,6 +978,7 @@ window.__ModuleLoader__.load({
         () => [
           { id: 'cards', label: '人设卡' },
           { id: 'state', label: '状态与记忆' },
+          { id: 'reply', label: '回复' },
           { id: 'voice', label: '语音' },
           { id: 'analysis', label: '空闲分析' },
         ],
@@ -925,6 +1001,7 @@ window.__ModuleLoader__.load({
         error ? h('p', { style: S.error }, error) : null,
         tab === 'cards' ? h(CardsTab, { view, run, busy }) : null,
         tab === 'state' ? h(StateTab, { view, run, busy }) : null,
+        tab === 'reply' ? h(ReplyTab, { view, run, busy }) : null,
         tab === 'voice' ? h(VoiceTab, { view, run, busy }) : null,
         tab === 'analysis' ? h(AnalysisTab, { view, run, busy }) : null,
         h('p', { style: S.mono }, `数据目录：${view.dataDir}`),

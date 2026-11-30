@@ -28,6 +28,7 @@ export function apply(ctx, config = {}) {
   }
   const store = createStore({ dir, logger })
   const now = typeof config.now === 'function' ? config.now : Date.now
+  const random = typeof config.random === 'function' ? config.random : Math.random
 
   const getService = (key) => {
     try {
@@ -62,7 +63,8 @@ export function apply(ctx, config = {}) {
         interpolate: false,
         text: () => {
           try {
-            return buildPromptText(store.read())
+            // 沉默骰子每轮掷一次：只在「好感 + 情绪」低档时才会被用上。
+            return buildPromptText(store.read(), { silenceRoll: random() })
           } catch (error) {
             logger?.warn?.(`companion-mode: 组装提示词失败：${error?.message ?? error}`)
             return ''

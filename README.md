@@ -3,7 +3,7 @@
 本插件代码由deepseek编写
 给 [DeepSeek Harness](https://github.com/deepseek-ai)（下称 DSH）加一个**有人格、会记事**的聊天角色预设，与官方qqbot联动：人设由你写，语气随好感和心情变，聊久了它自己复盘、记住你说过的事；可选把回复合成语音，在 QQ 里发出去。
 
-> 版本 0.2.0 · MIT 协议 · 已在 DSH **0.2.2-rc.3**（Windows 桌面版）验证 · 仓库 [lovams/dsh-companion-qqbot](https://github.com/lovams/dsh-companion-qqbot)
+> 版本 0.2.1 · MIT 协议 · 已在 DSH **0.2.2-rc.3**（Windows 桌面版）验证 · 仓库 [lovams/dsh-companion-qqbot](https://github.com/lovams/dsh-companion-qqbot)
 
 ---
 
@@ -71,10 +71,10 @@ dsh plugin --profile web add "github:lovams/dsh-companion-qqbot"
    dsh plugin --profile web add "/home/你的用户名/plugins/dsh-companion-qqbot-main"
    ```
 
-   如果拿到的是压缩包 `dsh-companion-qqbot-0.2.0.tgz`，就直接指向它：
+   如果拿到的是压缩包 `dsh-companion-qqbot-0.2.1.tgz`，就直接指向它：
 
    ```bash
-   dsh plugin --profile web add "/home/你的用户名/plugins/dsh-companion-qqbot-0.2.0.tgz"
+   dsh plugin --profile web add "/home/你的用户名/plugins/dsh-companion-qqbot-0.2.1.tgz"
    ```
 
 **注意事项**
@@ -110,7 +110,7 @@ dsh plugin --profile web add "github:lovams/dsh-companion-qqbot"
 装对了，这三个地方能对上：
 
 1. 新建会话时，预设列表里能选到 **「伴侣模式」**。
-2. **设置**左侧多出一栏 **「伴侣模式」**，里面有 人设卡 / 状态与记忆 / 语音 / 空闲分析 四个标签页。
+2. **设置**左侧多出一栏 **「伴侣模式」**，里面有 人设卡 / 状态与记忆 / 回复 / 语音 / 空闲分析 五个标签页。
 3. 用伴侣模式聊两句后打开 **设置 → 伴侣模式 → 状态与记忆**，能看到好感档位、今日情绪、记忆条数、最近的分析日志（第一次分析要等这次对话开始满 20 分钟）。
 
 少了哪一项，先看[出问题了](#出问题了)。
@@ -177,7 +177,7 @@ dsh plugin --profile web add "github:lovams/dsh-companion-qqbot"
 插件声明的 DSH 版本要求写在 `package.json` 的 `engines.dsh` 里。运行版本不满足时，安装会被拦下来。确实要试，可以加一条版本豁免（官方术语 exemption）：
 
 ```bash
-dsh plugin --profile web allow-version dsh-companion-qqbot@0.2.0 --dsh-version 0.2.2-rc.1 --accept-risk
+dsh plugin --profile web allow-version dsh-companion-qqbot@0.2.1 --dsh-version 0.2.2-rc.1 --accept-risk
 ```
 
 把 `--dsh-version` 换成你**实际在跑**的那个 DSH 版本号（本仓库验证的是 `0.2.2-rc.3`）。
@@ -199,6 +199,7 @@ dsh plugin --profile web allow-version dsh-companion-qqbot@0.2.0 --dsh-version 0
 | **长期记忆** | 每张卡最多 100 条、单条最多 80 字，超出淘汰最旧的；注入时最新优先、最多 20 条。 |
 | **空闲分析** | 每次对话开始 20 分钟后自动复盘一次，产出好感 / 情绪变化和新记忆。可以整个关掉。 |
 | **语音** | 默认关闭。可合成语音（默认音色或克隆声音），但**只生成不发送**，由模型自己调 `qqbot_send_file` 发到 QQ。 |
+| **沉默** | 默认勾选。低好感 / 低情绪时，遇到没说完的话、敷衍的招呼、挑衅之类的消息，它可以只回一个半角空格就结束这一轮 —— QQ 里不会出现任何消息。 |
 
 ---
 
@@ -214,6 +215,7 @@ dsh plugin --profile web allow-version dsh-companion-qqbot@0.2.0 --dsh-version 0
 | 删掉某条记忆 / 清空 | 状态与记忆 → 长期记忆 → 逐条删 或「清空」 |
 | 改五档文案 | 状态与记忆 → 改完保存；「恢复默认」可以还原 |
 | 关掉自动分析（省钱） | 空闲分析 → 关掉「启用」 |
+| 允许它不回我 / 要求它必须回 | 回复 → 勾选 / 取消「允许对方不回复（推荐勾选）」 |
 
 状态变化规则收在下面，平时的使用不需要看。
 
@@ -256,6 +258,23 @@ dsh plugin --profile web allow-version dsh-companion-qqbot@0.2.0 --dsh-version 0
 - **发什么**：游标之后的对话内容、人设卡正文、当前好感 / 情绪 / 破裂状态、已有记忆、分析指令，作为**一次独立的模型请求**发出去。不写进任何会话，也不带工具。
 - **输出**：只接受严格 JSON —— `{"affectionDelta": -1|0|1, "emotionDelta": -1|0|1, "memories": [...], "reason": "..."}`。格式不对只重试一次，还不行就放弃，不改状态，5 分钟后再试。
 - **重启**：调度状态会落盘，重启后已过期的会话会马上补跑。
+
+**沉默（允许对方不回复）**
+
+勾选后，系统提示词里会多一条规则：话没说完、或对方素质差的时候，可以直接结束这一轮 —— **只输出一个半角空格（U+0020）**。QQ 插件对纯空白文本直接跳过，所以聊天窗口里不会出现任何消息（本地实测确认）。
+
+「好感度 + 今日情绪」不高于 1 时，会追加一份场景清单（话没说完、敷衍招呼、重复施压、挑衅辱骂、沉默后还追同一件事、命令式索要、拿你取乐、情绪宣泄、越界要求、重复讨好、发错窗口），并按档位掷一次骰子：
+
+| 好感 | 情绪 | 合计 | 每轮额外「不想接话」的概率 |
+| --- | --- | --- | --- |
+| `-1` | `1` | 0 | 70% |
+| `-1` | `2` | 1 | 45% |
+| `0` | `1` | 1 | 20% |
+| 其它 | 其它 | ≥2 | 不掷骰，只按基础规则 |
+
+关系破裂时同一档位再 +15%。合计更高时不会额外倾向沉默，只在「话没说完 / 对方很没素质」这两种情况按基础规则处理。
+
+不勾选则提示词里一个字都不加，行为和 0.2.0 完全一样。
 
 </details>
 
@@ -354,6 +373,7 @@ dsh-companion-qqbot/
     state.js             # 好感 / 破裂 / 情绪纯状态机
     memory.js            # 记忆写入、近似去重、淘汰、注入预算
     prompt.js            # 提示词组装（固定顺序）
+    silence.js           # 沉默开关：阈值、概率表、提示词块
     analyzer.js          # 空闲分析：输入拼装、严格 JSON、重试、应用
     scheduler.js         # 每分钟扫描：每日情绪重掷 + 到期补跑
     tts.js               # 4 个内置脚本 + 自定义厂商
@@ -367,7 +387,7 @@ dsh-companion-qqbot/
 npm test      # node --test test/*.test.mjs
 ```
 
-测试覆盖状态机边界、破裂两步回暖、每日重掷、记忆去重与容量、分析触发与跳过、非法输出重试、提示词顺序、卡片 CRUD 与级联删除、TTS 字段映射与语气落位、投递通道探测。全部离线，不需要 key。
+测试覆盖状态机边界、破裂两步回暖、每日重掷、记忆去重与容量、分析触发与跳过、非法输出重试、提示词顺序、沉默概率表与提示词条件、卡片 CRUD 与级联删除、TTS 字段映射与语气落位、投递通道探测。全部离线，不需要 key。
 
 </details>
 

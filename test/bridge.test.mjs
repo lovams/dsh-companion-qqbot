@@ -169,6 +169,40 @@ test('空闲分析开关：关掉只影响是否分析，记忆保留', async ()
   assert.deepEqual(ctx.store.read().ui.analysis.model, { provider: 'deepseek', model: 'deepseek-chat' })
 })
 
+test('沉默开关：动作切换 + 视图给出当前倾向', async () => {
+  const ctx = setup()
+  const initial = await ctx.bridge.buildState()
+  assert.equal(initial.value.reply.silenceEnabled, true, '默认勾选')
+  assert.equal(initial.value.reply.threshold, 1)
+  assert.equal(initial.value.reply.activeBucket.id, 'default')
+
+  const off = await ctx.action('reply.set', { silenceEnabled: false })
+  assert.equal(off.ok, true)
+  assert.equal(ctx.store.read().ui.reply.silenceEnabled, false)
+
+  const bad = await ctx.action('reply.set', {})
+  assert.equal(bad.ok, false)
+  assert.equal(bad.code, 'invalid-payload')
+
+  await ctx.action('reply.set', { silenceEnabled: true })
+  await ctx.store.mutate((snapshot) => {
+    snapshot.states.default = {
+      ...initialState(0, () => 0.5),
+      affection: -1,
+      emotion: 1,
+      dayKey: '2026-11-28',
+    }
+    return snapshot
+  })
+
+  const view = (await ctx.bridge.buildState()).value
+  assert.equal(view.reply.silenceEnabled, true)
+  assert.equal(view.reply.activeBucket.score, 0)
+  assert.equal(view.reply.activeBucket.escalated, true)
+  assert.equal(view.reply.activeBucket.probabilityPct, 70)
+  assert.equal(view.reply.activeBucket.affectionLabel.length > 0, true)
+})
+
 test('语音：凭据只写 ref、状态只回 configured', async () => {
   const ctx = setup()
   const set = await ctx.action('voice.key.set', { scriptId: 'mimo-2.5tts', value: '  sk-test  ' })

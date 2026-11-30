@@ -21,8 +21,20 @@ test('默认 store 结构完整且可被规范化', () => {
   assert.equal(store.ui.analysis.enabled, true)
   assert.equal(store.ui.voice.enabled, false)
   assert.equal(store.ui.voice.mode, 'default')
+  assert.equal(store.ui.reply.silenceEnabled, true, '沉默开关默认勾选')
   assert.deepEqual(store.cards, [])
   assert.equal(store.ui.activeCardId, null)
+})
+
+test('沉默开关：缺省即勾选，写 false 后不会被改回', () => {
+  assert.equal(normalizeStore({ ui: {} }).ui.reply.silenceEnabled, true)
+  assert.equal(normalizeStore({ ui: { reply: {} } }).ui.reply.silenceEnabled, true)
+  assert.equal(normalizeStore({ ui: { reply: { silenceEnabled: false } } }).ui.reply.silenceEnabled, false)
+  assert.equal(
+    normalizeStore({ ui: { reply: { silenceEnabled: 'yes' } } }).ui.reply.silenceEnabled,
+    true,
+    '非布尔值回落默认值',
+  )
 })
 
 test('读写往返 + 跨实例（宿主/预设两个实例）可见', async () => {

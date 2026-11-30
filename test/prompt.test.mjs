@@ -2,12 +2,12 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import { buildPromptText, SECTION_NAME, SECTION_ORDER, buildMemoryBlock, activeBucketId } from '../lib/prompt.js'
-import { FIXED_ITEM, INJECT_MEMORY_MAX_CHARS, INJECT_MEMORY_MAX_ITEMS } from '../lib/defaults.js'
+import { FIXED_ITEM, INJECT_MEMORY_MAX_CHARS, INJECT_MEMORY_MAX_ITEMS, SILENCE_OPTION_TEXT } from '../lib/defaults.js'
 import { defaultStore, normalizeStore } from '../lib/store.js'
 import { initialState } from '../lib/state.js'
 import { charLength } from '../lib/util.js'
 
-function snapshotWith({ card, state, memories, activeCardId, voiceEnabled = false }) {
+function snapshotWith({ card, state, memories, activeCardId, voiceEnabled = false, silenceEnabled }) {
   const base = defaultStore()
   if (card) {
     base.cards = [card]
@@ -17,6 +17,7 @@ function snapshotWith({ card, state, memories, activeCardId, voiceEnabled = fals
   if (activeCardId === null) base.ui.activeCardId = null
   if (memories) base.memories[card ? card.id : 'default'] = memories
   base.ui.voice.enabled = voiceEnabled
+  if (silenceEnabled !== undefined) base.ui.reply.silenceEnabled = silenceEnabled
   return normalizeStore(base)
 }
 
@@ -124,4 +125,60 @@ test('人设正文里的 {{…}} 不会被当成变量（片段关闭插值）',
   const card = { id: 'c1', name: 'X', body: '你说话时要保留 {{这个名字}} 不解释。', createdAt: 1, updatedAt: 1 }
   const text = buildPromptText(snapshotWith({ card }))
   assert.ok(text.includes('{{这个名字}}'))
+})
+
+// ── 沉默（允许对方不回复） ─────────────────────────────────────────────────
+
+const cardX = { id: 'c1', name: 'X', body: '', createdAt: 1, updatedAt: 1 }
+
+test('沉默：勾选即注入原文，未勾选一个字都不加', () => {
+  const off = buildPromptText(snapshotWith({ card: cardX, silenceEnabled: false }))
+  assert.equal(off.includes('<注意：'), false)
+  assert.equal(off.includes('【沉默'), false)
+
+  const on = buildPromptText(snapshotWith({ card: cardX }))
+  assert.equal(on.split(SILENCE_OPTION_TEXT).length, 2, '原文必须逐字出现一次')
+  assert.ok(on.includes('【沉默怎么写】'))
+})
+
+test('沉默：只有「好感 + 情绪 <= 1」才追加场景清单', () => {
+  const low = buildPromptText(
+    snapshotWith({ card: cardX, state: { ...initialState(0, () => 0.5), affection: -1, emotion: 2 } }),
+  )
+  assert.ok(low.includes('【沉默的时机】'))
+  assert.ok(low.includes('现在好感度 -1 + 今日情绪 2 = 1，不高于 1'))
+  assert.ok(low.includes('命令式索要'))
+
+  const high = buildPromptText(
+    snapshotWith({ card: cardX, state: { ...initialState(0, () => 0.5), affection: 0, emotion: 3 } }),
+  )
+  assert.equal(high.includes('【沉默的时机】'), false)
+})
+
+test('沉默：骰子由 options 注入；不传就是纯函数', () => {
+  const snapshot = snapshotWith({
+    card: cardX,
+    state: { ...initialState(0, () => 0.5), affection: 0, emotion: 1 },
+  })
+  assert.equal(buildPromptText(snapshot).includes('【本轮】'), false)
+  assert.ok(buildPromptText(snapshot, { silenceRoll: 0 }).includes('【本轮】'))
+  assert.equal(buildPromptText(snapshot, { silenceRoll: 0.99 }).includes('【本轮】'), false)
+  assert.equal(
+    buildPromptText(snapshot, { silenceRoll: 0.5 }),
+    buildPromptText(snapshot, { silenceRoll: 0.5 }),
+    '同样的入参必须得到同样的文本（没有隐式随机）',
+  )
+})
+
+test('沉默块位置：状态之后、记忆之前', () => {
+  const snapshot = snapshotWith({
+    card: cardX,
+    state: { ...initialState(0, () => 0.5), affection: -1, emotion: 1 },
+    memories: [{ id: 'm1', card: 'c1', content: '对方喜欢猫', createdAt: 1 }],
+  })
+  const text = buildPromptText(snapshot)
+  const stateAt = text.indexOf('【当前状态】')
+  const silenceAt = text.indexOf('【沉默的时机】')
+  const memoryAt = text.indexOf('【长期记忆】')
+  assert.ok(stateAt >= 0 && silenceAt > stateAt && memoryAt > silenceAt, `顺序错误：${stateAt}/${silenceAt}/${memoryAt}`)
 })

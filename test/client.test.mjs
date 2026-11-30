@@ -150,7 +150,7 @@ test('客户端模块：apply 在 settings.section 注册伴侣模式页', () =>
   assert.equal(typeof registered[0].component, 'function')
 })
 
-test('客户端模块：四个标签页用真实数据渲染不抛异常', async () => {
+test('客户端模块：五个标签页用真实数据渲染不抛异常', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-client-'))
   const store = createStore({ dir })
   const credentials = {
@@ -180,7 +180,7 @@ test('客户端模块：四个标签页用真实数据渲染不抛异常', async
   })
   const view = (await bridge.buildState()).value
 
-  for (const tab of ['cards', 'state', 'voice', 'analysis']) {
+  for (const tab of ['cards', 'state', 'reply', 'voice', 'analysis']) {
     const { tree } = renderTab(view, tab)
     assert.equal(tree?.type, 'div')
     const rendered = JSON.stringify(tree, (key, value) => (typeof value === 'function' ? `[fn:${key}]` : value))
@@ -195,6 +195,40 @@ test('样式回归：不得再用 brand-primary 当填充色（深色下它是�
   assert.equal(source.includes('var(--dsw-alias-brand-primary'), false, '填充色必须改用 state-business-primary')
   assert.ok(source.includes('--dsw-alias-state-business-primary'), '应使用 state-business-primary 作为主按钮底色')
   assert.ok(source.includes('--dsw-alias-label-primary-inverted'), '主按钮文字应使用可反转的对比色，不能写死 #fff')
+})
+
+test('回复页：沉默开关是可勾选的方框，并如实显示当前倾向', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-reply-'))
+  const store = createStore({ dir })
+  const credentials = { describe: async () => ({ configured: false }), set: async () => {}, unset: async () => {} }
+  const bridge = createBridge({ store, dir, credentials })
+  await store.mutate((snapshot) => {
+    snapshot.states.default = {
+      affection: -1,
+      broken: false,
+      emotion: 2,
+      dayKey: '2026-11-30',
+      tiers: null,
+      updatedAt: 0,
+      lastAnalysisAt: 0,
+      lastAnalysisReason: '',
+    }
+    return snapshot
+  })
+  const view = (await bridge.buildState()).value
+  const { tree } = renderTab(view, 'reply')
+  const nodes = flatten(tree)
+
+  const boxes = nodes.filter((node) => node.type === 'input' && node.props?.type === 'checkbox')
+  assert.equal(boxes.length, 1, '沉默开关应是唯一的复选框')
+  assert.equal(boxes[0].props.checked, true, '默认勾选')
+
+  // 标签页组件在根树里是「未展开的元素」，断言要摊平后再看。
+  const rendered = JSON.stringify(nodes, (key, value) => (typeof value === 'function' ? `[fn:${key}]` : value))
+  assert.ok(rendered.includes('允许对方不回复（推荐勾选）'), '勾选框文案必须是这句')
+  assert.ok(rendered.includes('合计'))
+  assert.ok(rendered.includes('本轮额外沉默概率'))
+  assert.ok(rendered.includes('45%'), '好感 -1 + 情绪 2 → 45%')
 })
 
 test('语音页：文件选择框被隐藏并用自绘按钮触发（原生控件在深色下是白块）', async () => {
