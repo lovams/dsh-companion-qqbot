@@ -1,6 +1,7 @@
 # 伴侣模式 · dsh-companion-qqbot
-
-给 [DeepSeek Harness](https://github.com/deepseek-ai)（下称 DSH）加一个**有人格、会记事**的聊天角色：人设由你写，语气随好感和心情变，聊久了它自己复盘、记住你说过的事；可选把回复合成语音，在 QQ 里发出去。
+目前仅供个人使用，未做多用户隔离
+本插件代码由deepseek编写
+给 [DeepSeek Harness](https://github.com/deepseek-ai)（下称 DSH）加一个**有人格、会记事**的聊天角色预设，与官方qqbot联动：人设由你写，语气随好感和心情变，聊久了它自己复盘、记住你说过的事；可选把回复合成语音，在 QQ 里发出去。
 
 > 版本 0.2.0 · MIT 协议 · 已在 DSH **0.2.2-rc.3**（Windows 桌面版）验证 · 仓库 [lovams/dsh-companion-qqbot](https://github.com/lovams/dsh-companion-qqbot)
 
@@ -28,7 +29,6 @@
 | **pnpm** | **界面安装不需要**（DSH 自带包管理器）。只有 Web 版 / 命令行安装需要 `pnpm` 在 PATH 里。 |
 | **网络** | 能打开 GitHub。装不上大多数是网络或 Git 的问题，见[出问题了](#出问题了)。 |
 
-> 这个仓库是**公开**的：不用 GitHub 账号，不用登录，也不用任何 token。
 
 ---
 
