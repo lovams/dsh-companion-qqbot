@@ -131,6 +131,17 @@ test('人设正文里的 {{…}} 不会被当成变量（片段关闭插值）',
 
 const cardX = { id: 'c1', name: 'X', body: '', createdAt: 1, updatedAt: 1 }
 
+test('时间戳说明：静态注入在堆叠规则与保密之间', () => {
+  const snapshot = snapshotWith({ card: { id: 'c1', name: 'X', body: '', createdAt: 1, updatedAt: 1 } })
+  const text = buildPromptText(snapshot)
+  const stackingAt = text.indexOf('## 关系与表达的堆叠规则')
+  const timeAt = text.indexOf('## 时间')
+  const secrecyAt = text.indexOf('## 保密')
+  assert.ok(stackingAt >= 0 && timeAt > stackingAt && secrecyAt > timeAt, `顺序错误：${stackingAt}/${timeAt}/${secrecyAt}`)
+  assert.ok(text.includes('[发送时间 …]'), '要告诉模型方括号标记是什么')
+  assert.ok(text.includes('不要复述这个标记'))
+})
+
 test('沉默：勾选即注入原文，未勾选一个字都不加', () => {
   const off = buildPromptText(snapshotWith({ card: cardX, silenceEnabled: false }))
   assert.equal(off.includes('<注意：'), false)

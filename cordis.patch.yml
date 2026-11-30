@@ -7,6 +7,13 @@
 # 预设的工具集是 dsh-web-app 出厂 `standard` 预设（DSH 0.2.2-rc.3）的完整镜像，
 # 因此 /tools、终端、web 搜索、qq-bot 等既有能力全部保留；本插件不做任何
 # `tools.restrict()`，也不注册 `complete: true` 的提示词片段。
+#
+# 注意：**故意不挂 `@deepseek-ai/dsh-time-context`**（0.2.2 起）。
+# 它默认 10 分钟才注入一次，一个会话通常只有第一轮拿到时间；读数还是英文三行、
+# 带秒，并且在 QQ 里永远是「Browser time zone: unavailable. Ask the user to
+# clarify…」——对伴侣人设是反效果的。时间改由 `dsh-companion-qqbot/agent` 在
+# `agent/pre-step` 里给每条用户消息末尾打 `[发送时间 2026-11-30 16:20 周一]`，
+# 精确到分钟、每条都有、只追加不改写（不破坏前缀缓存）。
 - insert:
     - id: companion-mode
       name: dsh-companion-qqbot
@@ -27,8 +34,10 @@
             name: '@deepseek-ai/dsh-agent-instructions'
             config:
               maxBytes: 65536
-          - id: time-context
-            name: '@deepseek-ai/dsh-time-context'
+          # 时间戳开关（不打 config 就是默认 'im'）：
+          #   'im'  → 只给 QQ 等 IM 入站消息打（带 rpcId 的桌面端消息不打）
+          #   'all' → 连桌面端一起打
+          #   false → 完全关掉
           - id: companion-prompt
             name: dsh-companion-qqbot/agent
           - id: tool-bash

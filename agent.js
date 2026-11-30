@@ -1,14 +1,16 @@
 /**
  * 伴侣模式 · 预设内插件（`dsh-companion-qqbot/agent`）。
  *
- * 只做两件事，并且都限制在本 agent 作用域内，不影响其它会话：
+ * 只做三件事，并且都限制在本 agent 作用域内，不影响其它会话：
  *   1. 注册动态系统提示词片段（固定条目 → 人设 → 状态 → 记忆 → 规则）
- *   2. 注册 `companion_speak` 语音工具（仅语音总开关打开时对模型可见）
+ *   2. 给每条入站用户消息末尾打一分钟级时间戳（`agent/pre-step`）
+ *   3. 注册 `companion_speak` 语音工具（仅语音总开关打开时对模型可见）
  */
 import path from 'node:path'
 
 import { createStore, resolveDataDir } from './lib/store.js'
 import { buildPromptText, SECTION_NAME, SECTION_ORDER } from './lib/prompt.js'
+import { stampMessage } from './lib/timestamp.js'
 import { toneIds } from './lib/tones.js'
 import { createTtsEngine, keyChain } from './lib/tts.js'
 import { nextActionText, ensureDeliverable, QQ_SEND_TOOL, resolveOutboundDir, qqPluginHome } from './lib/voice.js'
@@ -72,6 +74,35 @@ export function apply(ctx, config = {}) {
         },
       }),
     'companion-mode: prompt section',
+  )
+
+  // ── 消息时间戳 ────────────────────────────────────────────────────────────
+  //
+  // 模型自己看不见「这条消息是几点说的」。这里在 pre-step 里给**本步新进来的**
+  // 用户消息末尾追加 `[发送时间 2026-11-30 16:20 周一]`：宿主会把 decision.messages
+  // 写成不可变的 `user/message` 事件（且只写 firstAttempt），因此每条消息只会打一次戳，
+  // 之后每轮请求带的是同一份字节 —— 纯追加，不破坏前缀缓存。
+  //
+  // 第 2 步及以后 `payload.messages` 为空、`decision.messages` 里没有 `kind:'user'`
+  // 的消息，所以不需要额外的去重状态。`timeStamp: 'all'` 连桌面端一起打，
+  // `timeStamp: false` 整个关掉。
+  ctx.effect(
+    () =>
+      ctx.on('agent/pre-step', async (_payload, next) => {
+        const decision = await next()
+        if (decision.kind !== 'enter') return decision
+        if (config.timeStamp === false) return decision
+        const at = now()
+        const imOnly = config.timeStamp !== 'all'
+        let changed = false
+        const messages = decision.messages.map((message) => {
+          const stamped = stampMessage(message, at, { imOnly })
+          if (stamped !== message) changed = true
+          return stamped
+        })
+        return changed ? { ...decision, messages } : decision
+      }),
+    'companion-mode: time stamp',
   )
 
   // ── 语音工具 ──────────────────────────────────────────────────────────────

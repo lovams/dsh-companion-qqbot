@@ -3,7 +3,7 @@
 本插件代码由deepseek编写
 给 [DeepSeek Harness](https://github.com/deepseek-ai)（下称 DSH）加一个**有人格、会记事**的聊天角色预设，与官方qqbot联动：人设由你写，语气随好感和心情变，聊久了它自己复盘、记住你说过的事；可选把回复合成语音，在 QQ 里发出去。
 
-> 版本 0.2.1 · MIT 协议 · 已在 DSH **0.2.2-rc.3**（Windows 桌面版）验证 · 仓库 [lovams/dsh-companion-qqbot](https://github.com/lovams/dsh-companion-qqbot)
+> 版本 0.2.2 · MIT 协议 · 已在 DSH **0.2.2-rc.3**（Windows 桌面版）验证 · 仓库 [lovams/dsh-companion-qqbot](https://github.com/lovams/dsh-companion-qqbot)
 
 ---
 
@@ -71,10 +71,10 @@ dsh plugin --profile web add "github:lovams/dsh-companion-qqbot"
    dsh plugin --profile web add "/home/你的用户名/plugins/dsh-companion-qqbot-main"
    ```
 
-   如果拿到的是压缩包 `dsh-companion-qqbot-0.2.1.tgz`，就直接指向它：
+   如果拿到的是压缩包 `dsh-companion-qqbot-0.2.2.tgz`，就直接指向它：
 
    ```bash
-   dsh plugin --profile web add "/home/你的用户名/plugins/dsh-companion-qqbot-0.2.1.tgz"
+   dsh plugin --profile web add "/home/你的用户名/plugins/dsh-companion-qqbot-0.2.2.tgz"
    ```
 
 **注意事项**
@@ -177,7 +177,7 @@ dsh plugin --profile web add "github:lovams/dsh-companion-qqbot"
 插件声明的 DSH 版本要求写在 `package.json` 的 `engines.dsh` 里。运行版本不满足时，安装会被拦下来。确实要试，可以加一条版本豁免（官方术语 exemption）：
 
 ```bash
-dsh plugin --profile web allow-version dsh-companion-qqbot@0.2.1 --dsh-version 0.2.2-rc.1 --accept-risk
+dsh plugin --profile web allow-version dsh-companion-qqbot@0.2.2 --dsh-version 0.2.2-rc.1 --accept-risk
 ```
 
 把 `--dsh-version` 换成你**实际在跑**的那个 DSH 版本号（本仓库验证的是 `0.2.2-rc.3`）。
@@ -200,6 +200,7 @@ dsh plugin --profile web allow-version dsh-companion-qqbot@0.2.1 --dsh-version 0
 | **空闲分析** | 每次对话开始 20 分钟后自动复盘一次，产出好感 / 情绪变化和新记忆。可以整个关掉。 |
 | **语音** | 默认关闭。可合成语音（默认音色或克隆声音），但**只生成不发送**，由模型自己调 `qqbot_send_file` 发到 QQ。 |
 | **沉默** | 默认勾选。低好感 / 低情绪时，遇到没说完的话、敷衍的招呼、挑衅之类的消息，它可以只回一个半角空格就结束这一轮 —— QQ 里不会出现任何消息。 |
+| **时间** | 每条收到的消息末尾自动附一行 `[发送时间 2026-11-30 16:20 周一]`（本地时间、精确到分钟），它可以自己判断「现在几点」「隔了多久」。只追加不改写，不影响前缀缓存；桌面端默认不打。 |
 
 ---
 
@@ -275,6 +276,22 @@ dsh plugin --profile web allow-version dsh-companion-qqbot@0.2.1 --dsh-version 0
 关系破裂时同一档位再 +15%。合计更高时不会额外倾向沉默，只在「话没说完 / 对方很没素质」这两种情况按基础规则处理。
 
 不勾选则提示词里一个字都不加，行为和 0.2.0 完全一样。
+
+低档时骰子**每一轮都重掷**：命中与否会让系统提示词变一次，部分情况下会影响请求前缀的缓存命中（只影响速度与费用，不影响回复内容）。设置页「回复」页里有同样的提示。
+
+**时间戳**
+
+每条从 QQ 收到的消息，进模型之前末尾会追加一行：
+
+```
+在吗
+[发送时间 2026-11-30 16:20 周一]
+```
+
+- 取的是消息进入会话的时刻（本地时区，精确到分钟，带星期）。它**只追加、不改写**：戳跟着消息一起落进不可变的会话历史，后来的请求带的是同一份字节，所以不会破坏前缀缓存。
+- 戳在**正文末尾**而不是开头：群聊的上下文块（`[Chat history begins] …`）和引用消息都在前面，时间要跟着「当前这一句」走。
+- 桌面端（在浏览器里直接打字）默认不打，免得你自己的消息气泡里出现标记。要一起打，把预设里 `companion-prompt` 那行配成 `timeStamp: 'all'`；`timeStamp: false` 则整个关掉。
+- 0.2.2 起伴侣预设不再挂 `@deepseek-ai/dsh-time-context`：它的读数是英文三行、默认 10 分钟才来一次（一个会话通常只有第一轮拿到时间），而且在 QQ 里永远附带「时区不可用，去问用户」——对聊天人设是反效果。
 
 </details>
 

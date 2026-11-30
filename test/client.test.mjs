@@ -229,6 +229,7 @@ test('回复页：沉默开关是可勾选的方框，并如实显示当前倾�
   assert.ok(rendered.includes('合计'))
   assert.ok(rendered.includes('本轮额外沉默概率'))
   assert.ok(rendered.includes('45%'), '好感 -1 + 情绪 2 → 45%')
+  assert.ok(rendered.includes('部分情况下可能影响缓存命中'), '沉默开关要如实提示缓存影响')
 })
 
 test('语音页：文件选择框被隐藏并用自绘按钮触发（原生控件在深色下是白块）', async () => {

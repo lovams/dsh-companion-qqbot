@@ -3,6 +3,7 @@
  *   - 提示词片段注册信息（name/order/interpolate）与动态求值
  *   - 语音工具只在总开关打开时对模型可见
  *   - 组装结果里固定条目逐字存在
+ *   - `agent/pre-step` 给入站用户消息打一次分钟级时间戳
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -18,11 +19,16 @@ function mount(dir, extra = {}) {
   const sections = []
   const tools = []
   const executed = []
+  const listeners = []
   const home = extra.home ?? path.join(os.tmpdir(), 'companion-no-qq-home')
   const ctx = {
     logger: () => ({ info() {}, warn() {}, debug() {} }),
     effect: (fn) => fn(),
     get: (key) => (extra.services ?? {})[key],
+    on(event, handler, options) {
+      listeners.push({ event, handler, options })
+      return () => {}
+    },
     systemPrompt: {
       section(section) {
         sections.push(section)
@@ -40,9 +46,23 @@ function mount(dir, extra = {}) {
       },
     },
   }
-  apply(ctx, { dataDir: dir, now: () => 1_700_000_000_000, home })
-  return { sections, tools, executed }
+  apply(ctx, { dataDir: dir, now: () => 1_700_000_000_000, home, ...(extra.config ?? {}) })
+  return { sections, tools, executed, listeners }
 }
+
+/** 假的一条宿主 UserMessage。 */
+function userMessage(source = { kind: 'user' }, text = '在吗') {
+  return { id: 'm1', role: 'user', content: [{ type: 'text', text }], source }
+}
+
+/** 取出注册好的 pre-step 监听器；找不到就直接让测试失败。 */
+function preStep(listeners) {
+  const entry = listeners.find((item) => item.event === 'agent/pre-step')
+  assert.ok(entry, '预设插件必须注册 agent/pre-step')
+  return entry.handler
+}
+
+const STAMP_RE = /\n\[发送时间 \d{4}-\d{2}-\d{2} \d{2}:\d{2} 周[一二三四五六日]\]$/
 
 test('预设插件：导出形态', () => {
   assert.equal(name, 'companion-prompt')
@@ -156,4 +176,63 @@ test('语音工具：只落盘不发送，把 file_path 与「自己调发送工
   } finally {
     globalThis.fetch = originalFetch
   }
+})
+
+// ── 消息时间戳（agent/pre-step） ────────────────────────────────────────────
+
+test('时间戳：每条入站用户消息末尾追加一次，其它来源的消息不动', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-agent-'))
+  const handler = preStep(mount(dir).listeners)
+  const message = userMessage()
+  const injected = { id: 'r1', role: 'user', content: [{ type: 'text', text: '会话上下文' }], source: { kind: 'runtime-context' } }
+  const decision = { kind: 'enter', messages: [message, injected] }
+
+  const out = await handler({ messages: [message] }, async () => decision)
+  assert.equal(out.kind, 'enter')
+  assert.equal(out.messages.length, 2)
+  assert.match(out.messages[0].content[0].text, STAMP_RE)
+  assert.ok(out.messages[0].content[0].text.startsWith('在吗\n[发送时间 '))
+  assert.equal(out.messages[1], injected, 'runtime-context 注入的消息不能带时间戳')
+  assert.equal(message.content[0].text, '在吗', '入参消息（宿主 deepFreeze 的）不能被改')
+})
+
+test('时间戳：同一批消息被重复处理时幂等（已是同一引用）', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-agent-'))
+  const handler = preStep(mount(dir).listeners)
+  const message = userMessage()
+  const once = await handler({ messages: [message] }, async () => ({ kind: 'enter', messages: [message] }))
+  const twice = await handler(
+    { messages: [] },
+    async () => ({ kind: 'enter', messages: once.messages }),
+  )
+  assert.equal(twice.messages[0], once.messages[0], '已经打过戳的消息必须原样返回')
+})
+
+test('时间戳：桌面端（带 rpcId）默认不打，timeStamp:"all" 才打', async () => {
+  const rpc = userMessage({ kind: 'user', rpcId: 'rpc-1', clientTimeZone: 'Asia/Shanghai' }, '桌面端打字')
+  const im = userMessage()
+
+  const dirA = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-agent-'))
+  const handlerA = preStep(mount(dirA).listeners)
+  const outA = await handlerA({ messages: [rpc, im] }, async () => ({ kind: 'enter', messages: [rpc, im] }))
+  assert.equal(outA.messages[0], rpc, '桌面端消息默认不打戳')
+  assert.match(outA.messages[1].content[0].text, STAMP_RE)
+
+  const dirB = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-agent-'))
+  const handlerB = preStep(mount(dirB, { config: { timeStamp: 'all' } }).listeners)
+  const outB = await handlerB({ messages: [rpc] }, async () => ({ kind: 'enter', messages: [rpc] }))
+  assert.match(outB.messages[0].content[0].text, STAMP_RE, 'timeStamp:"all" 时桌面端也打')
+})
+
+test('时间戳：timeStamp:false 完全关掉；reject 决定原样放行', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-agent-'))
+  const off = preStep(mount(dir, { config: { timeStamp: false } }).listeners)
+  const message = userMessage()
+  const kept = await off({ messages: [message] }, async () => ({ kind: 'enter', messages: [message] }))
+  assert.equal(kept.messages[0], message, '开关关闭时不得改动消息')
+
+  const dirB = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-agent-'))
+  const handler = preStep(mount(dirB).listeners)
+  const rejected = { kind: 'reject', reason: 'blocked' }
+  assert.equal(await handler({ messages: [message] }, async () => rejected), rejected)
 })
