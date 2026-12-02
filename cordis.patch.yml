@@ -2,11 +2,13 @@
 #
 # 两行：
 #   1. companion-mode            宿主侧插件：状态存储、空闲分析调度、设置页 HTTP 桥。
-#   2. preset-companion          「伴侣模式」agent 预设：完整工具集 + 伴侣提示词片段 + 语音工具。
+#   2. preset-companion          「伴侣模式」agent 预设：聊天向工具子集 + 伴侣提示词片段 + 语音工具。
 #
-# 预设的工具集是 dsh-web-app 出厂 `standard` 预设（DSH 0.2.2-rc.3）的完整镜像，
-# 因此 /tools、终端、web 搜索、qq-bot 等既有能力全部保留；本插件不做任何
-# `tools.restrict()`，也不注册 `complete: true` 的提示词片段。
+# 预设只挂聊天人设用得上的工具：终端、文件读写、文件检索、定时提醒、网页搜索/抓取、
+# 文件展示（非 QQ 会话的语音交付兜底），以及本插件的 companion_speak。子 agent、workflow、
+# 计划模式、goal、后台任务、todo、Office、插件管理、技能系统等工程向工具都不挂 ——
+# 它们对 QQ 聊天没有意义，却会占用每次请求的工具定义提示词（实测约 1.8 万字符，
+# 见 README「工具集」）。
 #
 # 注意：**故意不挂 `@deepseek-ai/dsh-time-context`**（0.2.2 起）。
 # 它默认 10 分钟才注入一次，一个会话通常只有第一轮拿到时间；读数还是英文三行、
@@ -23,7 +25,7 @@
       config:
         id: companion
         name: 伴侣模式
-        description: 带人设卡、好感度、关系破裂、每日情绪与长期记忆的伴侣预设；工具能力与标准预设一致。
+        description: 带人设卡、好感度、关系破裂、每日情绪与长期记忆的伴侣预设；只挂聊天用得上的工具。
         order: 2
         plugins:
           - id: persona
@@ -40,12 +42,20 @@
           #   false → 完全关掉
           - id: companion-prompt
             name: dsh-companion-qqbot/agent
+          # 不挂 dsh-tool-jobs，所以两个终端工具都关掉后台任务，避免模型拿到
+          # 一个「能起后台任务但读不到结果」的残缺能力。
           - id: tool-bash
             name: '@deepseek-ai/dsh-tool-bash'
             disabled: !!js process.platform === 'win32'
+            config:
+              enableRunInBackground: false
+              promoteOnTimeout: false
           - id: tool-pwsh
             name: '@deepseek-ai/dsh-tool-pwsh'
             disabled: !!js process.platform !== 'win32'
+            config:
+              enableRunInBackground: false
+              promoteOnTimeout: false
           - id: tool-fs
             name: '@deepseek-ai/dsh-tool-fs'
             config:
@@ -54,42 +64,8 @@
             name: '@deepseek-ai/dsh-tool-fs-search'
             config:
               sampleOverCapGlobResults: false
-          - id: tool-jobs
-            name: '@deepseek-ai/dsh-tool-jobs'
           - id: tool-schedule
             name: '@deepseek-ai/dsh-tool-schedule'
-          - id: skill-filesystem
-            name: '@deepseek-ai/dsh-skill-filesystem'
-            config:
-              customSkillDirs:
-                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
-          - id: tool-skill
-            name: '@deepseek-ai/dsh-tool-skill'
-          - id: command-goal
-            name: '@deepseek-ai/dsh-command-goal'
-          - id: tool-goal
-            name: '@deepseek-ai/dsh-tool-goal'
-          - id: planning
-            name: cordis:group
-            group: true
-            isolate:
-              planMode: true
-            config:
-              - id: plan-mode
-                name: '@deepseek-ai/dsh-plan-mode'
-                config:
-                  section: |
-                    You are in plan mode. Stay in plan mode until the user approves your plan through exit_plan_mode or switches the session mode. Imperative language to implement changes means plan the implementation, not execute it. A user's conversational agreement — including an answer confirming something you asked — approves nothing and does not end plan mode; fold the confirmed decision into the plan and submit it through exit_plan_mode.
-
-                    Explore first. Use non-mutating reads, searches, static analysis, and checks to ground the plan in the actual repository. Do not edit or write files, change configuration, run formatters or code generation that rewrites tracked files, commit, or otherwise carry out the plan. Prefer existing functions and patterns over new machinery.
-
-                    The tool catalog stays the same across modes for request-cache stability. These plan-mode rules override any later tool description or guidance that suggests using mutation tools; those tools remain listed to keep the tool catalog unchanged. Do not use todo_write to track this planning phase: it tracks implementation after an approved plan, while the plan itself belongs in exit_plan_mode.
-
-                    Resolve discoverable facts by inspection. Use ask_user_question only for user-owned choices or material ambiguity that inspection cannot answer. Do not ask the user where code lives or how current behavior works when you can find out.
-
-                    Make the plan decision-complete: state the goal and success criteria; group implementation changes by subsystem; identify public API, schema, and data-flow changes; cover edge cases, failure modes, tests, acceptance criteria, and explicit assumptions. Keep it concise enough to review but detailed enough that another engineer can implement it without making design decisions.
-
-                    When ready, call exit_plan_mode with the complete plan markdown, starting with a # title. Make exit_plan_mode the only and final tool call in that assistant response: it presents the plan for approval, and implementation begins only in a later step after approval. Do not paste the final plan as a plain reply or ask "should I proceed?" through prose or ask_user_question. If review rejects it, incorporate the feedback and present again. If the review channel is unavailable or aborted, stay in plan mode and ask the user to switch modes manually; do not proceed with implementation.
           - id: compaction
             name: cordis:group
             group: true
@@ -107,52 +83,11 @@
                   thresholdChars: 8192
                   headChars: 4096
                   tailChars: 1024
-          - id: delegation
-            name: cordis:group
-            group: true
-            isolate:
-              workflowEngine: true
-            config:
-              - id: tool-subagent-control
-                name: '@deepseek-ai/dsh-tool-subagent-control'
-                config:
-                  interrupt: false
-              - id: tool-subagent
-                name: '@deepseek-ai/dsh-tool-subagent'
-                config:
-                  provider: spawn
-                  toolName: subagent
-                  modelSelection: true
-                  modelDiscovery: true
-              - id: tool-subagent-fork
-                name: '@deepseek-ai/dsh-tool-subagent'
-                config:
-                  provider: fork
-                  toolName: subagent_fork
-              - id: workflow-ptc
-                name: '@deepseek-ai/dsh-workflow-ptc'
-                config:
-                  provider: spawn
-              - id: tool-workflow
-                name: '@deepseek-ai/dsh-tool-workflow'
-          - id: tool-ask-user
-            name: '@deepseek-ai/dsh-tool-ask-user'
-          - id: tool-todo
-            name: '@deepseek-ai/dsh-tool-todo'
-            config:
-              allowParallelInProgress: true
           - id: tool-web
             name: '@deepseek-ai/dsh-tool-web'
             config:
               fetch: true
               searchTimeoutMs: 60000
+          # 语音在非 QQ 会话里用 present 交付文件（见 lib/voice.js），所以保留。
           - id: present
             name: '@deepseek-ai/dsh-tool-present'
-          - id: tool-office
-            name: '@deepseek-ai/dsh-tool-office'
-          - id: tool-plugin-manager
-            name: '@deepseek-ai/dsh-plugin-manager/tools'
-            disabled: !!js "!ctx.get('profileContext')"
-          - id: tool-plugin-market
-            name: '@deepseek-ai/dsh-plugin-market/tools'
-            disabled: true

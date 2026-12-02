@@ -1,6 +1,6 @@
 {
   "name": "dsh-companion-qqbot",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "伴侣模式：为 DeepSeek Harness 增加带人设卡、好感度、关系破裂、每日情绪、长期记忆与空闲分析的伴侣 agent 预设。",
   "type": "module",
   "main": "./index.js",
@@ -55,10 +55,10 @@
     "compatibility": {
       "dshReleases": {
         "0.2.2-rc.1": "compatible",
-        "0.2.2-rc.2": "compatible",
+        "0.2.2-rc.2": "unverified",
         "0.2.2-rc.3": "compatible"
       },
-      "note": "已验证 DSH 0.2.2-rc.3（Windows 桌面内嵌运行时）。依赖 system-prompt 片段函数、settings.section 席位、自建 webServer 设置桥、credentials 与 llm.stream；宿主大版本升级后请重新验收。"
+      "note": "0.2.2-rc.3（Windows 桌面内嵌运行时）已验证；0.2.2-rc.1 由用户手动测试通过（2026-12-02）。旧版 0.2.2 在 rc.1 上失败，是因为预设挂了 rc.1 不存在的 @deepseek-ai/dsh-tool-office（rc.1 的 document 下只有 office-to-pdf），Loader 停在 never started；0.2.3 预设已移除 Office 等工程向工具。依赖 system-prompt 片段函数、settings.section 席位、自建 webServer 设置桥、credentials 与 llm.stream；宿主大版本升级后请重新验收。"
     }
   }
 }

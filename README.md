@@ -1,22 +1,27 @@
 # 伴侣模式 · dsh-companion-qqbot
-目前仅供个人使用，未做多用户隔离
-本插件代码由deepseek编写
-给 [DeepSeek Harness](https://github.com/deepseek-ai)（下称 DSH）加一个**有人格、会记事**的聊天角色预设，与官方qqbot联动：人设由你写，语气随好感和心情变，聊久了它自己复盘、记住你说过的事；可选把回复合成语音，在 QQ 里发出去。
 
-> 版本 0.2.2 · MIT 协议 · 已在 DSH **0.2.2-rc.3**（Windows 桌面版）验证 · 仓库 [lovams/dsh-companion-qqbot](https://github.com/lovams/dsh-companion-qqbot)
+给 [DeepSeek Harness](https://github.com/deepseek-ai)（下称 DSH）加一个**有人格、会记事**的聊天角色预设，与官方 QQ Bot 联动：人设由你写，语气随好感和心情变，聊久了它自己复盘、记住你说过的事；可选把回复合成语音，在 QQ 里发出去。
 
----
+## 主要功能
 
-## 这是什么
+| 功能 | 一句话 |
+| --- | --- |
+| **人设卡** | 最多 5 张，选一张启用；卡里的正文原样进它的系统设定，写什么就演什么。 |
+| **好感度** | 疏远 / 中立 / 友善 / 亲近 / 亲密 5 档，决定它跟你说话的距离感。 |
+| **关系破裂** | 好感见底后再降会破裂，回暖要两次；破裂时提示词有硬约束，禁止辱骂、威胁、冷暴力。 |
+| **每日情绪** | 低落 / 平常 / 高涨，每天本地 0 点重掷，影响语气、话量和主动程度。 |
+| **长期记忆** | 每次对话开始 20 分钟后自动复盘，记下你的偏好和事实，下次对话带着。 |
+| **空闲分析** | 复盘由一次独立的模型请求完成，产出好感 / 情绪变化和新记忆；可以整个关掉省钱。 |
+| **语音** | 可选 TTS（MiMo / 通义千问，支持克隆声音），只生成音频，由模型自己发到 QQ。 |
+| **沉默** | 低好感 / 低情绪时，遇到没说完的话或敷衍的招呼，它可以只回一个空格，QQ 里不出现消息。 |
+| **时间感** | 每条 QQ 消息末尾自动带 `[发送时间 2026-11-30 16:20 周一]`，它知道现在几点、隔了多久。 |
+| **聊天向工具** | 保留终端、文件读写、文件检索、定时提醒、网页搜索/抓取；子 agent、计划模式等工程向工具不挂，省工具定义提示词。 |
 
-装好之后，新建会话时会多出一个叫 **「伴侣模式」** 的模式。选中它，就得到一个由你写的「人设卡」决定的角色：
+装好后，新建会话会多出 **「伴侣模式」** 预设，设置里多出 **「伴侣模式」** 一栏（人设卡 / 状态与记忆 / 回复 / 语音 / 空闲分析）。如果 profile 里还装了官方 QQ Bot 插件，它也能直接收消息、发消息、发语音文件。
 
-- **有性格**：你写一段话描述它是谁，这段话会原样进它的系统设定。
-- **有心情**：好感度（疏远 → 亲密，5 档）加上每天刷新的情绪（低落 / 平常 / 高涨），决定它今天话多还是话少、冷不冷。
-- **有记忆**：每次对话开始 20 分钟后，它自己复盘这段聊天，把你的偏好和事实记下来，下次带着。
-- **会闹别扭也会和好**：关系有可能破裂，需要慢慢回暖，不是按个按钮就立刻没事。
-
-工具能力和 DSH 出厂的「标准」模式一样：终端、文件、网页搜索、子 agent、计划模式都在。如果 profile 里还装了官方 QQ Bot 插件，它也能直接收消息、发消息、发语音文件。
+> 版本 0.2.3 · MIT 协议 · 已在 DSH **0.2.2-rc.3**（Windows 桌面版）验证 · 仓库 [lovams/dsh-companion-qqbot](https://github.com/lovams/dsh-companion-qqbot)
+>
+> 目前仅供个人使用，未做多用户隔离。本插件代码由 DeepSeek 编写。
 
 ---
 
@@ -24,10 +29,10 @@
 
 | 需要 | 说明 |
 | --- | --- |
-| **DSH 0.2.2-rc.1 或更新** | 本插件在 0.2.2-rc.3 上验证。版本太低会装不上，提示 `incompatible-version`。 |
-| **Git** | 从 GitHub 安装要用它下载文件。Windows 装 [Git for Windows](https://git-scm.com/download/win)，装完在终端敲 `git --version` 能出版本号就行。 |
+| **DSH 0.2.2-rc.1 或更新** | 0.2.2-rc.3 已验证，0.2.2-rc.1 也已手动测试通过。旧版 0.2.2 在 rc.1 上失败，是因为预设挂了 rc.1 不存在的 `@deepseek-ai/dsh-tool-office`；0.2.3 预设已移除 Office。版本太低会装不上，提示 `incompatible-version`。 |
+| **Git** | **只有从 GitHub 源码安装才需要**；npm 安装不需要。Windows 装 [Git for Windows](https://git-scm.com/download/win)，装完在终端敲 `git --version` 能出版本号就行。 |
 | **pnpm** | **界面安装不需要**（DSH 自带包管理器）。只有 Web 版 / 命令行安装需要 `pnpm` 在 PATH 里。 |
-| **网络** | 能打开 GitHub。装不上大多数是网络或 Git 的问题，见[出问题了](#出问题了)。 |
+| **网络** | npm 安装要能访问 npm registry；GitHub 源码安装要能打开 GitHub。装不上大多数是网络或 Git 的问题，见[出问题了](#出问题了)。 |
 
 
 ---
@@ -36,30 +41,36 @@
 
 ### 第 1 步 装上插件
 
+包已发布到 npm：[dsh-companion-qqbot](https://www.npmjs.com/package/dsh-companion-qqbot)。优先用 npm，更新最省事。
+
 **界面安装（推荐）**
 
 1. 打开 DSH，左侧栏点 **插件**。
 2. 点 **添加插件**。
-3. 在输入框里粘贴这一整行：
+3. 在输入框里填包名：
 
    ```
-   github:lovams/dsh-companion-qqbot
+   dsh-companion-qqbot
    ```
 
 4. 点 **安装**，等它跑完（第一次要下载依赖，可能一两分钟）。
 5. 装完点 **立即启用**。
 
-> ⚠️ **不要**只填 `dsh-companion-qqbot`：那是包名，npm 上没有发布它，只填包名会提示找不到。
-
 **Web 版（命令行）**
+
+```bash
+dsh plugin --profile web add dsh-companion-qqbot
+```
+
+**想用 GitHub 仓库的最新提交**（npm 还没发的小改动）：界面里填 `github:lovams/dsh-companion-qqbot`，或命令行：
 
 ```bash
 dsh plugin --profile web add "github:lovams/dsh-companion-qqbot"
 ```
 
-装的是同一个包，只是 Web 版没有图形安装框，所以用命令。
+> npm 上的版本可能比 GitHub 仓库慢一步，以 [npm 页面](https://www.npmjs.com/package/dsh-companion-qqbot) 显示的版本为准。GitHub 源的更新方式和 npm 不同，见[更新](#更新)。
 
-**让 agent 帮你装**：对 agent 说「用 plugin_manager 安装 github:lovams/dsh-companion-qqbot」。这条需要完全权限，或让它当场请求批准。
+**让 agent 帮你装**：对 agent 说「用 plugin_manager 安装 dsh-companion-qqbot」。这条需要完全权限，或让它当场请求批准。
 
 <details>
 <summary>拉不动 GitHub 时：用本地目录 / 压缩包装</summary>
@@ -71,10 +82,10 @@ dsh plugin --profile web add "github:lovams/dsh-companion-qqbot"
    dsh plugin --profile web add "/home/你的用户名/plugins/dsh-companion-qqbot-main"
    ```
 
-   如果拿到的是压缩包 `dsh-companion-qqbot-0.2.2.tgz`，就直接指向它：
+   如果拿到的是压缩包 `dsh-companion-qqbot-0.2.3.tgz`，就直接指向它：
 
    ```bash
-   dsh plugin --profile web add "/home/你的用户名/plugins/dsh-companion-qqbot-0.2.2.tgz"
+   dsh plugin --profile web add "/home/你的用户名/plugins/dsh-companion-qqbot-0.2.3.tgz"
    ```
 
 **注意事项**
@@ -117,27 +128,72 @@ dsh plugin --profile web add "github:lovams/dsh-companion-qqbot"
 
 ---
 
+## 工具集
+
+预设只挂聊天里用得上的工具，工程向工具一律不挂 —— 它们对聊天没有意义，却会占每次请求的工具定义提示词。
+
+**保留**
+
+| 工具 | 用途 |
+| --- | --- |
+| 终端（`bash` / `pwsh`，按平台二选一） | 跑命令、看输出；已关掉后台任务 |
+| 文件（`read` / `write` / `edit`） | 读写、修改本地文件 |
+| 文件检索（`glob` / `grep`） | 按路径找文件、按内容搜 |
+| 定时（`schedule_create` / `list` / `view` / `edit`） | 建提醒、查提醒、改提醒 |
+| 网页（`web_search` / `web_fetch`） | 搜网页、抓正文 |
+| 文件展示（`present`） | 非 QQ 会话里把语音等文件作为交付物展示 |
+| 语音（`companion_speak`） | 合成语音，交给 QQ 插件发送；语音总开关关着时不出现 |
+
+**不挂**
+
+| 工具组 | 具体工具 | 定义字符 | 为什么 |
+| --- | --- | ---: | --- |
+| 子 agent / 编排 | `subagent`、`subagent_fork`、`workflow`、`list_agents`、`wait_agent`、`send_message`、`list_subagent_models` | 9,339 | 单人聊天用不到委派和编排 |
+| 计划模式 | `exit_plan_mode` + 一整段计划规则 | 437 + 2,477 | 伴侣不写代码计划 |
+| goal | `create_goal`、`get_goal`、`update_goal` | 1,731 | 跨轮长期目标；聊天由好感 / 记忆承接 |
+| 后台任务 | `job_output`、`job_list`、`job_kill` | 1,153 | 已同时关掉终端的后台执行，避免「能起、读不到」的残缺能力 |
+| todo | `todo_write` | 856 | 多步任务清单，聊天用不到 |
+| Office | `office_render`、`office_convert`、`office_recalculate` | 1,813 | 工程向；也是 0.2.2-rc.1 下起不来的那组插件 |
+| 插件管理 / 市场 | `plugin_manager` 等 | 2,675 | 改 profile 用的，聊天会话不需要 |
+| 技能系统 | `skill` + 技能清单 | 332 + 清单 | 技能是开发文档入口，会额外注入一大段清单 |
+
+这 8 组工具的定义 JSON 共约 **1.83 万字符（≈5.1k tokens）**，全部不再进入每次请求的系统提示前缀；加上计划模式规则（2,477 字符）、子 agent 协作说明和技能清单，实际省得更多。工具定义总量大约从 3 万字符降到 1.1 万字符。
+
+> 工具集写在 `cordis.patch.yml`。想加回某个能力，按 DSH preset 的插件写法把对应行加回去，重启 DSH 后生效。
+
+---
+
 ## 更新
 
-从 GitHub 安装的插件，插件页里**不会**出现「更新」按钮（那个按钮是给 npm 上发布的插件用的）。更新方式就是**先卸载、再重装** —— 重装会拉取仓库默认分支的最新代码。
+**npm 安装（推荐）**
 
-**界面操作**
+插件页里会出现「更新」按钮（npm 发布的插件才有）。点它，按提示完成后重启 DSH。
+
+命令行等价（更新到 npm 最新版）：
+
+```bash
+dsh plugin --profile web add dsh-companion-qqbot@latest
+```
+
+**GitHub 源码安装**
+
+GitHub 装的**不会**出现「更新」按钮；更新方式是**先卸载、再重装** —— 重装会拉取仓库默认分支的最新代码。
 
 1. 左侧栏 **插件** → 点开 `dsh-companion-qqbot` → **卸载**（会让你确认）。
-2. 回 **插件** → **添加插件** → 再粘一次 `github:lovams/dsh-companion-qqbot` → **安装** → **立即启用**。
+2. 回 **插件** → **添加插件** → 再填一次 `github:lovams/dsh-companion-qqbot` → **安装** → **立即启用**。
 3. 重启 DSH。
 
-**Web 版（命令行）**
+命令行等价：
 
 ```bash
 dsh plugin --profile web remove dsh-companion-qqbot
 dsh plugin --profile web add "github:lovams/dsh-companion-qqbot"
 ```
 
-**为什么必须先卸载**：同一个包还装着的时候再装一次，会被判为 `already-installed` 直接拒绝；先卸载也是为了让新的代码文件真正替换掉旧的。
+**为什么 GitHub 源必须先卸载**：同一个包还装着的时候再装一次，会被判为 `already-installed` 直接拒绝；先卸载也是为了让新的代码文件真正替换掉旧的。
 
 - **更新不会动数据**：人设卡、好感、记忆、语音配置都在 `~/.dsh/companion-mode/`，卸载重装都不碰。
-- **想锁定版本**（怕以后更新不合用）：在地址后面加 `#` 和**完整的 40 位提交号**，例如 `github:lovams/dsh-companion-qqbot#1a2b3c4d…`，提交号从仓库的 Commits 页面复制。下次更新时换成新的提交号，一样要先卸载。
+- **想锁定版本**：npm 安装写 `dsh-companion-qqbot@0.2.3`；GitHub 安装写 `github:lovams/dsh-companion-qqbot#` 加**完整的 40 位提交号**，提交号从仓库的 Commits 页面复制。
 - 更新完**重启 DSH** 再验收。
 
 ---
@@ -160,9 +216,10 @@ dsh plugin --profile web add "github:lovams/dsh-companion-qqbot"
 | 你看到的提示 | 意思 | 怎么办 |
 | --- | --- | --- |
 | 版本不兼容 / `incompatible-version` | 你的 DSH 比插件要求的旧 | 升级 DSH 到 0.2.2-rc.1 或更新。确实要强装见下方折叠 |
-| `already-installed` | 这个包已经装过了 | 要更新就先卸载再装，见[更新](#更新) |
-| 无法访问 GitHub / 连接 GitHub 超时 | 网络拉不到仓库 | 挂代理后重试，或用第 1 步里「拉不动 GitHub 时」的本地目录 / 压缩包方式 |
-| 找不到包 / pnpm 报 404 | 地址抄错了 | 地址就是 `github:lovams/dsh-companion-qqbot`；先在浏览器打开 <https://github.com/lovams/dsh-companion-qqbot> 确认能访问 |
+| 0.2.2-rc.1 下预设加载失败，日志里是 `tool-office (@deepseek-ai/dsh-tool-office): never started` | 旧版 0.2.2 预设挂了 rc.1 里不存在的 Office 包 | 用 0.2.3 或更新：预设已不挂 Office，rc.1 已手动测试通过。若还出现别的 `<包名>: never started`，把那一行发我 |
+| `already-installed` | 这个包已经装过了 | GitHub 源要更新就先卸载再装；npm 源用插件页的「更新」 |
+| 无法访问 GitHub / 连接 GitHub 超时 | 网络拉不到仓库 | 改用 npm 安装（不需要 GitHub），或挂代理后用本地目录 / 压缩包方式 |
+| 找不到包 / pnpm 报 404 | 包名或地址抄错了 | npm 安装填 `dsh-companion-qqbot`；GitHub 源填 `github:lovams/dsh-companion-qqbot`。先确认 <https://www.npmjs.com/package/dsh-companion-qqbot> 或 <https://github.com/lovams/dsh-companion-qqbot> 能打开 |
 | `pnpm: command not found` | Web 版缺 pnpm | 装 pnpm；界面安装不会出现这个错 |
 | 这个包不是插件 / `not-bundle` | 地址指错了 | 确认仓库根目录有 `package.json`，且它就是本仓库 |
 | 路径不存在或不是有效的插件包 | 本地目录路径不对 | 用**绝对路径**，并且指向包含 `package.json` 的那一层目录 |
@@ -174,15 +231,15 @@ dsh plugin --profile web add "github:lovams/dsh-companion-qqbot"
 <details>
 <summary>确实要跨版本强装（有崩溃风险，进阶）</summary>
 
-插件声明的 DSH 版本要求写在 `package.json` 的 `engines.dsh` 里。运行版本不满足时，安装会被拦下来。确实要试，可以加一条版本豁免（官方术语 exemption）：
+插件声明的 DSH 版本要求写在 `package.json` 的 `engines.dsh` 里（0.2.3 起是 `>=0.2.2-rc.1`）。运行版本不满足时，安装会被拦下来。只有你的 DSH 比 rc.1 还旧、确实要试，才需要版本豁免（官方术语 exemption）：
 
 ```bash
-dsh plugin --profile web allow-version dsh-companion-qqbot@0.2.2 --dsh-version 0.2.2-rc.1 --accept-risk
+dsh plugin --profile web allow-version dsh-companion-qqbot@0.2.3 --dsh-version 0.2.1-rc.5 --accept-risk
 ```
 
-把 `--dsh-version` 换成你**实际在跑**的那个 DSH 版本号（本仓库验证的是 `0.2.2-rc.3`）。
+把 `--dsh-version` 换成你**实际在跑**的那个 DSH 版本号。本插件在 `0.2.2-rc.1` 和 `0.2.2-rc.3` 上验证过，0.2.1 及更旧属于未验证组合。
 
-豁免只对「这一个包 + 这一个 DSH 版本」生效，升级任一一边都会重新拦截。强装可能崩溃或丢数据，只在你清楚风险时用。
+豁免只解决「安装被拦」这一件事：0.2.2-rc.1 上预设里的 Office 工具起不来（`tool-office: never started`）是宿主 rc.1 的缺陷，不在豁免范围内；0.2.3 的新预设已经不挂 Office 工具，但 rc.1 仍属未验证组合。豁免只对「这一个包 + 这一个 DSH 版本」生效，升级任一边都会重新拦截。强装可能崩溃或丢数据，只在你清楚风险时用。
 
 </details>
 
@@ -201,6 +258,7 @@ dsh plugin --profile web allow-version dsh-companion-qqbot@0.2.2 --dsh-version 0
 | **语音** | 默认关闭。可合成语音（默认音色或克隆声音），但**只生成不发送**，由模型自己调 `qqbot_send_file` 发到 QQ。 |
 | **沉默** | 默认勾选。低好感 / 低情绪时，遇到没说完的话、敷衍的招呼、挑衅之类的消息，它可以只回一个半角空格就结束这一轮 —— QQ 里不会出现任何消息。 |
 | **时间** | 每条收到的消息末尾自动附一行 `[发送时间 2026-11-30 16:20 周一]`（本地时间、精确到分钟），它可以自己判断「现在几点」「隔了多久」。只追加不改写，不影响前缀缓存；桌面端默认不打。 |
+| **工具集** | 只挂终端、文件、检索、定时、网页、语音与文件展示；子 agent、计划模式等工程向工具不挂，详见[工具集](#工具集)。 |
 
 ---
 
@@ -364,7 +422,9 @@ dsh plugin --profile web allow-version dsh-companion-qqbot@0.2.2 --dsh-version 0
 
 ## 兼容性
 
-- **已验证**：DSH 0.2.2-rc.3 / Windows 桌面版。
+- **已验证**：DSH 0.2.2-rc.3 / Windows 桌面版；DSH 0.2.2-rc.1 由用户手动测试通过（2026-12-02）。
+- **未实测**：DSH 0.2.2-rc.2；0.2.1 及更旧。
+- **0.2.2-rc.1 说明**：旧版 0.2.2 在 rc.1 上失败，是因为预设挂了 rc.1 里不存在的 `@deepseek-ai/dsh-tool-office`（rc.1 的 `document` 下只有 `office-to-pdf`），Loader 停在 `never started`。0.2.3 预设已移除 Office 等工程向工具，并把最低版本降回 rc.1。
 - Linux / Web 端用的是同一套插件接口（纯 JS、没有平台特定路径），但**没在真实 Linux 主机上跑过**，以你的实际环境为准。
 - 依赖 DSH 的这些能力：系统提示词片段、设置页席位、自建 HTTP 路由、凭据中心、模型流式调用、定时器、会话事件。DSH 大版本升级后请重新验收。
 - 空闲分析用的是**进程内**定时器：DSH 完全退出期间不分析，下次启动会立刻补跑过期的会话。
@@ -380,7 +440,7 @@ dsh plugin --profile web allow-version dsh-companion-qqbot@0.2.2 --dsh-version 0
 ```
 dsh-companion-qqbot/
   package.json           # dsh.bundle.patch / dsh.client / engines.dsh / MIT
-  cordis.patch.yml       # 两行：宿主插件 + 「伴侣模式」预设（工具集与标准预设一致）
+  cordis.patch.yml       # 两行：宿主插件 + 「伴侣模式」预设（聊天向工具子集）
   index.js               # 宿主插件：存储、会话采集、调度、设置页桥
   agent.js               # 预设内插件：动态提示词片段 + companion_speak 语音工具
   client.js              # 设置页 UI（settings.section）
@@ -407,6 +467,34 @@ npm test      # node --test test/*.test.mjs
 测试覆盖状态机边界、破裂两步回暖、每日重掷、记忆去重与容量、分析触发与跳过、非法输出重试、提示词顺序、沉默概率表与提示词条件、卡片 CRUD 与级联删除、TTS 字段映射与语气落位、投递通道探测。全部离线，不需要 key。
 
 </details>
+
+---
+
+## 发布到 npm（维护者）
+
+GitHub 和 npm 是两条独立渠道：`git push` 只更新仓库，**不会**改 npm 上的包。npm 用户（以及插件页的「更新」按钮）读的是 npm registry，所以每次想让用户拿到新版本，都得重新 `npm publish`。
+
+```bash
+# 1. 改完先跑测试
+npm test
+
+# 2. 提交并推送 GitHub
+git add -A
+git commit -m "feat: ..."
+git push
+
+# 3. 升版本号（patch / minor / major），会改 package.json 并打 git tag
+npm version patch
+git push --follow-tags
+
+# 4. 发布到 npm
+npm publish
+```
+
+- 版本号必须比 npm 上已有的最新版大，否则 `npm publish` 会拒绝（版本已存在）；发之前可用 `npm view dsh-companion-qqbot version` 看线上版本。
+- npm 包页面和 README 来自发布的 tarball，所以**改了 README 也要重新 publish**，npm 页面才会更新。
+- 只在 GitHub 上更新、不 publish，npm 用户就停在旧版；想让人先试新代码，可以让他们装 `github:lovams/dsh-companion-qqbot` 或本地 tgz。
+- `package.json` 的 `files` 决定包里带什么；`test/`、`STATE.md` 不会进 npm 包。
 
 ---
 
