@@ -42,20 +42,27 @@ test('好感度：只有明牌表白/确认关系才放行 4 档，热恋才放�
   const at3 = { ...initialState(0, fixedRandom(0.5)), affection: 3 }
   // 普通对话 +1：不越过 3。
   assert.equal(applyAffectionDelta(at3, 1, 1, { relationship: 'none' }).note, 'tier-cap')
-  // 表白/确认关系：直接进入 4（相恋），哪怕当前不是 3。
-  const confessed = applyAffectionDelta({ ...at3, affection: 1 }, 1, 2, { relationship: 'confessed' })
+  // 已经到 3：明确表白/确认关系才进入 4（相恋）。
+  const confessed = applyAffectionDelta(at3, 1, 2, { relationship: 'confessed' })
   assert.equal(confessed.state.affection, 4)
   assert.equal(confessed.note, 'tier-confessed')
+  // 不到 3：表白只按普通升温，不能确定关系（0%，最多到 3）。
+  const confessedAt2 = applyAffectionDelta({ ...at3, affection: 2 }, 1, 8, { relationship: 'confessed' })
+  assert.equal(confessedAt2.state.affection, 3)
+  assert.equal(confessedAt2.note, 'affection-up')
+  const confessedAt1 = applyAffectionDelta({ ...at3, affection: 1 }, 1, 9, { relationship: 'confessed' })
+  assert.equal(confessedAt1.state.affection, 2)
+  assert.equal(confessedAt1.note, 'affection-up')
   // 4 档的普通正向对话不再往上走。
   const hold = applyAffectionDelta({ ...at3, affection: 4 }, 1, 3, { relationship: 'confessed' })
   assert.equal(hold.state.affection, 4)
   assert.equal(hold.note, 'tier-cap')
-  // 热恋表达：进入 5。
+  // 热恋表达：4 档进入 5。
   const passionate = applyAffectionDelta({ ...at3, affection: 4 }, 1, 4, { relationship: 'passionate' })
   assert.equal(passionate.state.affection, 5)
   assert.equal(passionate.note, 'tier-passionate')
   // 3 档收到热恋表达也是一次一步：先到 4，不能直接跳 5。
-  const passionateFrom3 = applyAffectionDelta({ ...at3, affection: 3 }, 1, 7, { relationship: 'passionate' })
+  const passionateFrom3 = applyAffectionDelta(at3, 1, 7, { relationship: 'passionate' })
   assert.equal(passionateFrom3.state.affection, 4)
   assert.equal(passionateFrom3.note, 'tier-confessed')
   // 负向变化不受门控影响。
@@ -110,10 +117,14 @@ test('手动解除破裂：好感保持 -1', () => {
   assert.equal(again.changed, false)
 })
 
-test('情绪：随机只在 1..3，范围夹在 0..3', () => {
+test('情绪：每日随机包含 0（低权重），范围夹在 0..3', () => {
   for (const [random, expected] of [
-    [0, 1],
-    [0.34, 2],
+    [0, 0],
+    [0.05, 0],
+    [0.1, 1],
+    [0.34, 1],
+    [0.5, 2],
+    [0.9, 3],
     [0.99, 3],
   ]) {
     assert.equal(initialState(0, fixedRandom(random)).emotion, expected)
@@ -129,7 +140,7 @@ test('情绪：随机只在 1..3，范围夹在 0..3', () => {
   assert.equal(applyEmotionDelta(state, -1, 5).state.emotion, 0)
 })
 
-test('每日情绪：同一天不重掷，跨天重掷一次（仍是 1..3）', () => {
+test('每日情绪：同一天不重掷，跨天重掷一次（0 也会出现）', () => {
   const day1 = new Date(2026, 10, 28, 9, 0, 0).getTime()
   const day1Later = new Date(2026, 10, 28, 23, 59, 0).getTime()
   const day2 = new Date(2026, 10, 29, 0, 1, 0).getTime()
@@ -142,6 +153,9 @@ test('每日情绪：同一天不重掷，跨天重掷一次（仍是 1..3）', 
   assert.equal(next.state.dayKey, localDayKey(day2))
   // 同一天再算一次不再重掷（重启后也一致）
   assert.equal(ensureDailyEmotion(next.state, day2 + 1000, fixedRandom(0)).rerolled, false)
+  // 跨天掷到低权重区间时，0（疲惫）会出现。
+  const day3 = new Date(2026, 10, 30, 8, 0, 0).getTime()
+  assert.equal(ensureDailyEmotion(next.state, day3, fixedRandom(0.05)).state.emotion, 0)
 })
 
 test('档位文案：七档设置与恢复默认', () => {
@@ -166,4 +180,10 @@ test('状态块：正常时不出现「已破裂」，破裂时出现；新档�
   const couple = stateLines({ ...initialState(0, fixedRandom(0.5)), affection: 4, emotion: 0 })
   assert.ok(couple[0].includes('4（相恋）'))
   assert.ok(couple[1].includes('0（疲惫）'))
+  assert.ok(couple.includes('关系：已确认恋人'))
+  // 不到 3 档：明确禁止正面答应表白；3 档可以接受。
+  const below = stateLines({ ...initialState(0, fixedRandom(0.5)), affection: 2 })
+  assert.ok(below.some((line) => line.includes('不要正面答应')))
+  const near = stateLines({ ...initialState(0, fixedRandom(0.5)), affection: 3 })
+  assert.ok(near.some((line) => line.includes('可以接受')))
 })

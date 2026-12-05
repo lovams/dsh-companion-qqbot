@@ -53,7 +53,9 @@ test('固定条目逐字出现，且永远在最前；回复长度规则紧随�
   const brevityAt = text.indexOf('## 回复长度')
   const personaAt = text.indexOf('## 人设')
   assert.ok(brevityAt > 0 && personaAt > brevityAt, '长度规则要在人设之前')
-  assert.ok(text.includes('不超过 60 字'))
+  assert.ok(text.includes('不超过 40 字'))
+  assert.ok(text.includes('最多 4 句 / 150 字'))
+  assert.ok(text.includes('表白') && text.includes('不要因为想配合就答应'), '要压住应和式答应表白')
 })
 
 test('顺序：固定条目 → 人设 → 状态 → 记忆 → 规则', () => {

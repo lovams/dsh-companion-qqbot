@@ -385,6 +385,8 @@ test('分析提示词：默认极慢、人设例外、明牌 relationship 契约
   assert.ok(prompt.includes('默认输出 0'), '默认不涨好感')
   assert.ok(prompt.includes('不慢热') && prompt.includes('一见钟情'), '人设例外要写清楚')
   assert.ok(prompt.includes('大多数对话都不应该加分') || prompt.includes('绝大多数对话'), '要明确收紧')
+  assert.ok(prompt.includes('对方（user）明确说出喜欢'), '表白必须是对方主动说的')
+  assert.ok(prompt.includes('好感低于 3'), '不到 3 档不直接确定关系')
   assert.ok(prompt.includes('0 = 疲惫/悲伤'))
 })
 
@@ -407,6 +409,10 @@ test('好感封顶：普通正向对话到 3 不再上涨，明牌表白才进�
   const confessed = await run(3, { affectionDelta: 1, emotionDelta: 0, relationship: 'confessed' })
   assert.equal(confessed.state.affection, 4, '表白/确认关系进入 4（相恋）')
   assert.equal(confessed.log.relationship, 'confessed')
+
+  const earlyConfession = await run(2, { affectionDelta: 1, emotionDelta: 0, relationship: 'confessed' })
+  assert.equal(earlyConfession.state.affection, 3, '不到 3 时表白只按普通升温，不直接确定关系')
+  assert.equal(earlyConfession.log.relationship, 'confessed', '日志仍如实记录这次明牌')
 
   const passionate = await run(4, { affectionDelta: 1, emotionDelta: 0, relationship: 'passionate' })
   assert.equal(passionate.state.affection, 5, '明确热恋进入 5（热恋）')
