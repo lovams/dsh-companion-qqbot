@@ -7,6 +7,8 @@ import path from 'node:path'
 import { createBridge } from '../lib/bridge.js'
 import { createStore } from '../lib/store.js'
 import { initialState } from '../lib/state.js'
+import { createTtsEngine } from '../lib/tts.js'
+import { mp3Bytes } from './support/archives.mjs'
 
 function setup(options = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-bridge-'))
@@ -298,6 +300,23 @@ test('语音：模式与脚本不匹配时拒绝', async () => {
   assert.equal(good.ok, true)
 })
 
+test('语音：只切模式时自动换成支持的脚本，不自造脏状态', async () => {
+  const ctx = setup()
+  // 克隆专用脚本 → 切回默认模式时必须换掉（它不在默认音色的选项里）
+  await ctx.action('voice.set', { mode: 'clone', script: 'qwen-audio-3.1-tts-next' })
+  await ctx.action('voice.set', { mode: 'default' })
+  assert.equal(ctx.store.read().ui.voice.script, 'mimo-2.5tts')
+
+  // 自定义厂商在默认模式下是合法的：显式再点一次「默认音色」不能把它换走。
+  const { script } = (await ctx.action('voice.vendor.create', {})).value
+  await ctx.action('voice.set', { mode: 'default' })
+  assert.equal(ctx.store.read().ui.voice.script, script)
+
+  // 但切到克隆模式时它不支持，要换成一个能用的脚本。
+  await ctx.action('voice.set', { mode: 'clone' })
+  assert.equal(ctx.store.read().ui.voice.script, 'mimo2.5tts-clone')
+})
+
 test('语音：默认语气可在设置页改，非法 id 被拒', async () => {
   const ctx = setup()
   const bad = await ctx.action('voice.set', { toneDefault: 'nope' })
@@ -333,6 +352,142 @@ test('语音：参考音频跨厂商复用，清空后彻底移除', async () =>
 
   await ctx.action('voice.refAudio.clear', {})
   assert.deepEqual(ctx.store.read().audioRefs, {})
+})
+
+// ── 自定义厂商（列表 + JSON 模板）───────────────────────────────────────────
+
+test('自定义厂商：新建会自动选中，视图里出现独立脚本与自己的 key ref', async () => {
+  const ctx = setup()
+  const created = await ctx.action('voice.vendor.create', {})
+  assert.equal(created.ok, true)
+  const vendorId = created.value.id
+  const scriptId = `vendor:${vendorId}`
+  assert.equal(created.value.script, scriptId)
+
+  const stored = ctx.store.read().ui.voice
+  assert.equal(stored.vendors.length, 1)
+  assert.equal(stored.script, scriptId, '新建后直接切过去')
+  assert.equal(stored.vendors[0].json.includes('{{text}}'), true, '预填的模板要能被用户直接改')
+
+  const view = (await ctx.bridge.buildState()).value
+  assert.equal(view.voice.vendors.length, 1)
+  assert.equal(view.voice.vendors[0].scriptId, scriptId)
+  assert.ok(view.voice.scriptsForMode.default.includes(scriptId), '默认音色模式下要能选到它')
+  assert.equal(view.voice.scriptsForMode.clone.includes(scriptId), false, '克隆模式不列自定义厂商')
+  const script = view.voice.scripts.find((entry) => entry.id === scriptId)
+  assert.equal(script.protocol, 'vendor')
+  assert.equal(script.keyRef, `TTS_CUSTOM_${vendorId.toUpperCase()}_API_KEY`)
+  assert.equal(JSON.stringify(view).includes('sk-'), false)
+})
+
+test('自定义厂商：保存时校验 JSON，语法错 / 缺占位符都被挡住', async () => {
+  const ctx = setup()
+  const { id } = (await ctx.action('voice.vendor.create', {})).value
+  const bad = await ctx.action('voice.vendor.update', { id, json: '{"endpoint": }' })
+  assert.equal(bad.ok, false)
+  assert.equal(bad.code, 'invalid-json')
+  assert.match(bad.message, /JSON 解析失败/)
+
+  const noText = await ctx.action('voice.vendor.update', { id, json: '{"endpoint": "https://x.test/tts"}' })
+  assert.equal(noText.ok, false)
+  assert.match(noText.message, /没有 \{\{text\}\}/)
+
+  const good = await ctx.action('voice.vendor.update', {
+    id,
+    json: '{"name":"测试云","endpoint":"https://x.test/tts","body":{"text":"{{text}}"}}',
+    voiceName: 'v-1',
+  })
+  assert.equal(good.ok, true)
+  const vendor = ctx.store.read().ui.voice.vendors[0]
+  assert.equal(vendor.voiceName, 'v-1')
+  const view = (await ctx.bridge.buildState()).value
+  assert.equal(view.voice.vendors[0].label, '测试云', '厂商名从 JSON 的 name 推导')
+  assert.equal(view.voice.scripts.find((entry) => entry.id === `vendor:${id}`).label, '测试云')
+
+  const unknown = await ctx.action('voice.vendor.update', { id: 'nope', json: '' })
+  assert.equal(unknown.code, 'vendor-not-found')
+})
+
+test('自定义厂商：key 按厂商分开存，删除后连 key 一起清掉', async () => {
+  const ctx = setup()
+  const first = (await ctx.action('voice.vendor.create', {})).value
+  const second = (await ctx.action('voice.vendor.create', {})).value
+  assert.notEqual(first.id, second.id)
+
+  const firstScript = first.script
+  const set = await ctx.action('voice.key.set', { scriptId: firstScript, value: ' sk-vendor ' })
+  assert.equal(set.ok, true)
+  assert.equal(ctx.keys.get(`TTS_CUSTOM_${first.id.toUpperCase()}_API_KEY`), 'sk-vendor')
+  const view = (await ctx.bridge.buildState()).value
+  assert.equal(view.voice.scripts.find((entry) => entry.id === firstScript).hasKey, true)
+  assert.equal(view.voice.scripts.find((entry) => entry.id === second.script).hasKey, false)
+
+  const removed = await ctx.action('voice.vendor.remove', { id: first.id })
+  assert.equal(removed.ok, true)
+  assert.equal(ctx.store.read().ui.voice.vendors.length, 1)
+  assert.equal(ctx.store.read().ui.voice.script, second.script, '删掉当前选中的厂商后要退回可用脚本')
+  assert.equal(ctx.keys.has(`TTS_CUSTOM_${first.id.toUpperCase()}_API_KEY`), false)
+})
+
+test('自定义厂商：默认模式下可选，克隆模式拒绝', async () => {
+  const ctx = setup()
+  const { script } = (await ctx.action('voice.vendor.create', {})).value
+  const good = await ctx.action('voice.set', { mode: 'default', script })
+  assert.equal(good.ok, true)
+  const bad = await ctx.action('voice.set', { mode: 'clone', script })
+  assert.equal(bad.ok, false)
+  assert.equal(bad.code, 'script-mode-mismatch')
+  const gone = await ctx.action('voice.set', { script: 'vendor:nope' })
+  assert.equal(gone.code, 'invalid-script')
+})
+
+test('MiniMax：内置脚本在视图里可选、默认音色模式、需要 key', async () => {
+  const ctx = setup()
+  const view = (await ctx.bridge.buildState()).value
+  const script = view.voice.scripts.find((entry) => entry.id === 'minimax')
+  assert.ok(script, '设置页应能看到 MiniMax')
+  assert.equal(script.supportsTone, true, 'emotion 也算语气通道')
+  assert.equal(script.supportsInstruction, false, '它没有自然语言指令字段')
+  assert.equal(script.keyRef, 'TTS_MINIMAX_API_KEY')
+  assert.ok(view.voice.scriptsForMode.default.includes('minimax'))
+  assert.equal(view.voice.scriptsForMode.clone.includes('minimax'), false)
+  const ok = await ctx.action('voice.set', { mode: 'default', script: 'minimax' })
+  assert.equal(ok.ok, true)
+})
+
+test('自定义厂商：设置桥 → 引擎全链路（保存 JSON 后试听真的落盘）', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-bridge-vendor-'))
+  const store = createStore({ dir })
+  const credentials = {
+    describe: async () => ({ configured: false }),
+    set: async () => {},
+    unset: async () => {},
+  }
+  const requests = []
+  const engine = createTtsEngine({
+    fetch: async (url, init) => {
+      requests.push({ url: String(url), body: JSON.parse(init.body) })
+      return new Response(mp3Bytes([1, 2, 3]), { status: 200, headers: { 'content-type': 'audio/mpeg' } })
+    },
+    getApiKey: async () => undefined,
+  })
+  const bridge = createBridge({ store, dir, credentials, engine })
+  const created = await bridge.action({ type: 'voice.vendor.create', payload: {} })
+  const { id } = created.value
+  const json = JSON.stringify({
+    name: '本机 TTS',
+    endpoint: 'http://127.0.0.1:9999/tts',
+    auth: 'none',
+    body: { text: '{{text}}', voice: '{{voice}}' },
+  })
+  assert.equal((await bridge.action({ type: 'voice.vendor.update', payload: { id, json, voiceName: 'v-1' } })).ok, true)
+  await bridge.action({ type: 'voice.set', payload: { enabled: true } })
+
+  const result = await bridge.action({ type: 'voice.test', payload: { text: '你好' } })
+  assert.equal(result.ok, true, result.message)
+  assert.equal(fs.existsSync(result.value.file), true, '试听必须真的落盘')
+  assert.equal(requests[0].body.text, '你好')
+  assert.equal(requests[0].body.voice, 'v-1', '音色走 {{voice}} 占位符')
 })
 
 test('未知动作返回明确错误', async () => {

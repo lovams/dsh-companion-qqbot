@@ -14,7 +14,7 @@
 | **空闲分析** | 复盘由一次独立的模型请求完成，产出好感 / 情绪变化和新记忆；默认把好感涨得极慢，可以整个关掉省钱。 |
 | **表情包** | 可选。填一个本地文件夹，模型从里面挑图片随手发；只读本地，不联网获取。 |
 | **回复长度** | 强制短回复：日常聊天一轮 1~2 句、40 字内；只有明确要长文才展开。 |
-| **语音** | 可选 TTS（MiMo / 通义千问，支持克隆声音），只生成音频，由模型自己发到 QQ。 |
+| **语音** | 可选 TTS（MiMo / 通义千问，支持克隆声音；MiniMax 同步合成），只生成音频，由模型自己发到 QQ。 |
 | **沉默** | 低好感 / 低情绪时，遇到没说完的话或敷衍的招呼，它可以只回一个空格，QQ 里不出现消息。 |
 | **时间感** | 每条 QQ 消息末尾自动带 `[发送时间 2026-11-30 16:20 周一]`，它知道现在几点、隔了多久。 |
 | **聊天向工具** | 保留终端、文件读写、文件检索、定时提醒、网页搜索/抓取；子 agent、计划模式等工程向工具不挂，省工具定义提示词。 |
@@ -228,7 +228,7 @@ dsh plugin --profile web add "github:lovams/dsh-companion-qqbot"
 | 路径不存在或不是有效的插件包 | 本地目录路径不对 | 用**绝对路径**，并且指向包含 `package.json` 的那一层目录 |
 | 装好了，但看不到「伴侣模式」 | 宿主代码还没加载 | 重启 DSH，然后**新建**一个会话（旧会话不会变）。还不行就看插件页该包是不是显示「未运行」 |
 | 设置里没有「伴侣模式」一栏 | 同上 | 重启 DSH，再刷新窗口 |
-| 语音没声音 | 语音默认是关的 | 设置 → 伴侣模式 → 语音 → 打开「启用语音」并填 API-KEY，然后点「试听」验证 |
+| 语音没声音 | 先看是不是静音了；再看落盘文件是不是真音频 | ① 系统音量、DSH 应用是否被静音（Windows 音量合成器里会单独记住每个应用）；② 设置 → 伴侣模式 → 语音 → 点「试听」，播放器出现后按播放键；③ 用本地播放器打开 `~/.dsh/companion-mode/audio/` 里最新的 `.mp3`：打不开说明文件不是音频（个别厂商/旧版本会把 tar 包落成 `.mp3`，升级到带解包逻辑的版本后重新「合成」） |
 | 好感、记忆一直不变 | 分析还没触发，或好感已到对话上限 | 空闲分析需要「这次对话开始满 20 分钟」且至少有一问一答；普通聊天到 3（亲密）就到顶，4/5 需要明确表白/确认关系。也可以在状态页手动 `好感 ±1`（手动不受上限约束） |
 | 表情包不出现 / 模型说找不到 | 开关没开、目录没填或目录不可读 | 设置 → 伴侣模式 → 表情包：打开「启用表情包」，保存文件夹路径，确认状态是「可读取：N 张」 |
 | 表情包发不出去（`file_path` 不在允许的目录内） | 原始路径不在 QQ 发送白名单 | 正常不会遇到：工具会先复制到 `~/.dsh-qqbot/media/stickers/`。仍报错就重启 DSH 再试 |
@@ -386,15 +386,90 @@ dsh plugin --profile web allow-version dsh-companion-qqbot@0.3.0 --dsh-version 0
 
 打开方式：**设置 → 伴侣模式 → 语音** → 打开「启用语音」→ 选脚本、填音色名称和 API-KEY → 点「试听」。
 
+点「合成」会生成一个播放器，按播放键试听。厂商返回 tar / zip / gz 包时（有的异步接口会把音频打在归档里）会自动解出音频再落盘，不会把整包存成 `.mp3`。
+
 | 模式 | 说明 |
 | --- | --- |
-| **默认音色** | 用厂商现成的音色。音色名称要按厂商官方文档填。 |
+| **默认音色** | 用厂商现成的音色。音色名称要按厂商官方文档填；设置页「音色名称」下面那句提示后面就跟着厂商的「官方音色文档 ↗」外链。 |
 | **克隆语音** | 上传一段参考音频（3～15 秒、单人、无背景音乐），用这个声音说话。 |
 
-内置 4 个厂商脚本：`mimo-2.5tts`、`mimo2.5tts-clone`（小米 MiMo）、`qwen-audio-3.1-tts`、`qwen-audio-3.1-tts-next`（通义千问）；也支持自定义厂商，填端点、鉴权头、字段映射，可以接本机或私有服务。
+内置 5 个厂商脚本：`mimo-2.5tts`、`mimo2.5tts-clone`（小米 MiMo）、`qwen-audio-3.1-tts`、`qwen-audio-3.1-tts-next`（通义千问）、`minimax`（MiniMax 同步合成）。
+
+音色文档：
+
+| 厂商 | 音色说明 | 文档 |
+| --- | --- | --- |
+| 小米 MiMo | `mimo-v2.5-tts` 只有 4 个中文预置音色：**冰糖 / 茉莉 / 苏打 / 白桦**，从里面选一个；留空按官方默认 `mimo_default` 合成 | <https://mimo.mi.com/docs/zh-CN/api/audio/tts-post> |
+| 通义千问 | 填官方音色 ID（如 `longanhuan_v3.1`），各语种各一套列表 | <https://platform.qianwenai.com/docs/developer-guides/speech/voice-list/qwen-audio-tts> |
+| MiniMax | 官方系统音色 ID，留空默认 `Chinese (Mandarin)_Lyrical_Voice` | <https://platform.minimax.cn/docs/faq/system-voice-id> |
+
+**MiniMax（speech-2.8-hd）**：走官方**同步**接口 `POST /v1/t2a_v2`（`stream:false`），一次请求直接拿 `data.audio`（十六进制，解码即 mp3），正常 0.6～1 秒出结果。只用系统音色（不做复刻/设计），音色名称按官方系统音色列表填，留空默认 `Chinese (Mandarin)_Lyrical_Voice`；模型默认 `speech-2.8-hd`。它没有自然语言风格指令字段，语气走官方 `voice_setting.emotion` 枚举：只有语义明确的几档会映射（开心/俏皮→happy、难过/委屈/感慨→sad、温柔/认真→calm、耳语→whisper），其余按中性处理；`whisper` 只在 speech-2.6 系列生效。
+
+> 为什么不用官方异步接口：`/v1/t2a_async_v2` 是给长文本/文件用的。2026-12-05 实测该账号下建出来的任务会**一直停在 `Processing`**（换音色、换模型、换国内外域名共 5 种组合都一样），插件轮询 72 秒也拿不到结果，设置页「试听」表现为卡死；同一套 key/音色/模型走同步接口 0.6 秒就有音频。所以内置脚本固定用同步接口。
+
+**自定义厂商（可以加多家）**：点「＋ 新建自定义厂商」，脚本列表里就会多出一项。选中后只留两个**选填**字段（音色名称、API-KEY），其余全部照厂商官方文档粘进一个 JSON 文本框，例如：
+
+```json
+{
+  "name": "我的厂商",
+  "endpoint": "https://api.example.com/v1/tts",
+  "headers": { "Content-Type": "application/json" },
+  "body": { "model": "tts-1", "input": { "text": "{{text}}", "voice": "{{voice}}" } },
+  "response": { "kind": "url", "path": "data.audio_url" }
+}
+```
+
+- `endpoint` 必填（也可写 `url`）；`method` 默认 POST，可写 PUT / GET；`headers` 原样带上。
+- 不写 `body` 时，顶层除 `name / endpoint / method / headers / auth / response` 之外的键就是请求体 —— 可以照 `curl --data` 的形状直接抄。
+- 占位符：`{{text}}` 必须有；`{{voice}}` 用上面填的音色（留空则整条键被省略）；`{{apiKey}}` 用上面的 key（写了它就**不再**自动加 `Authorization: Bearer`，适合 key 要放 body 或自定义 header 的厂商）；`{{tone}}` 是语气指令文本（`tone=none` 时整条键被省略）。
+- 没写 `{{apiKey}}` 时，填了 key 就自动加 `Authorization: Bearer <key>`；服务不要鉴权就写 `"auth": "none"`。
+- `response` 决定怎么取音频：`kind` 取 `url`（取到地址再下载）/ `base64` / `hex` / `binary` / `auto`（默认，先试常见路径再扫响应），`path` 是点分路径，如 `data.audio_url`、`output.audio.url`、`choices.0.message.audio.data`。
+- **不同厂商的字段规定差别很大**：有的要 `input.text`，有的要 `messages[]`，有的把 key 塞在 header 里。拼不通就把音色、API-KEY 直接写死在 JSON 里（除了 `{{text}}`，其它字段都写固定值），再点「试听」验证。
+- 每家厂商的 key 分开存在凭据中心（ref 形如 `TTS_CUSTOM_<厂商ID>_API_KEY`，设置页会显示具体值）；删厂商时顺手清掉。0.3.0 那个单槽自定义配置升级后会自动变成第一家厂商（`v_legacy`），旧 key 仍然有效。
+- 自定义厂商**只发一次请求**（同步返回音频）。需要「建任务 → 轮询 → 下载」的异步厂商，请在本地起一个代理服务把多步封装成一次（插件本身不帮你轮询第三方任务）。
+
+<details>
+<summary>自定义厂商 JSON 的三种常见写法</summary>
+
+直接返回音频二进制（OpenAI 风格）：
+
+```json
+{
+  "name": "OpenAI 兼容 TTS",
+  "endpoint": "https://api.example.com/v1/audio/speech",
+  "headers": { "Authorization": "Bearer {{apiKey}}" },
+  "body": { "model": "tts-1", "input": "{{text}}", "voice": "{{voice}}" },
+  "response": { "kind": "binary" }
+}
+```
+
+返回 JSON、音频在 base64 字段里：
+
+```json
+{
+  "name": "某云 TTS",
+  "endpoint": "https://tts.example.com/synthesize",
+  "headers": { "X-Token": "{{apiKey}}" },
+  "body": { "text": "{{text}}", "speaker": "{{voice}}" },
+  "response": { "kind": "base64", "path": "data.audio", "format": "mp3" }
+}
+```
+
+本机服务、不要鉴权、字段全写死：
+
+```json
+{
+  "name": "本机 GPT-SoVITS",
+  "endpoint": "http://127.0.0.1:8000/tts",
+  "auth": "none",
+  "body": { "text": "{{text}}", "speaker": "小满", "speed": 1.1 }
+}
+```
+
+</details>
 
 - **API-KEY 存在 DSH 凭据中心**，不写进配置文件、不回显、不进日志，设置页只显示「已配置 / 未配置」。
-- 每个脚本可以有独立 key；没填时回退到已配置的通用 key（`MIMO_API_KEY` / `QIANWEN_API_KEY` / `DASHSCOPE_API_KEY`）。
+- 每个脚本可以有独立 key；没填时回退到已配置的通用 key（`MIMO_API_KEY` / `QIANWEN_API_KEY` / `DASHSCOPE_API_KEY` / `MINIMAX_API_KEY`）。
 - 语音**只生成不发送**：写进 `~/.dsh-qqbot/media/audio/`（QQ 发送白名单目录），再把路径交给模型，由模型自己调 `qqbot_send_file` 发出去。没有 QQ 插件时退回 `~/.dsh/companion-mode/audio/`。
 
 <details>
@@ -404,7 +479,9 @@ dsh plugin --profile web allow-version dsh-companion-qqbot@0.3.0 --dsh-version 0
 
 **参考音频**：支持 `wav / mp3 / m4a / ogg / flac / aac`，单文件 ≤10MB；MiMo 只接受 `wav / mp3`。参考音频只存一份，换脚本不用重传。它以 base64 存在 `store.json` 里，**没有加密**，敏感素材请自行加密磁盘。
 
-**Qwen 克隆协议**没有风格指令字段，选它时 `tone` 会被忽略（设置页会提示）。想克隆又要有语气，用 `mimo2.5tts-clone`。
+**Qwen 克隆协议**没有风格指令字段，选它时 `tone` 会被忽略（设置页会提示）。想克隆又要有语气，用 `mimo2.5tts-clone`。**MiniMax 脚本**同理不做克隆：它只用系统音色，语气只能走 `emotion` 枚举。
+
+**自定义厂商的语气**：只有 JSON 里出现 `{{tone}}` 才会发语气指令，否则 `tone` 对它是空操作（设置页会如实说明）。想让它支持语气，把指令字段写成 `"style": "{{tone}}"` 这一类即可。
 
 **报「file_path 不在允许的目录内」**：正常不会遇到 —— 插件返回路径前会检查文件是否在 QQ 白名单目录里，越界会自动复制进去。真遇到就先重启 DSH 再发一次。
 
@@ -472,7 +549,8 @@ dsh plugin --profile web allow-version dsh-companion-qqbot@0.3.0 --dsh-version 0
 - Linux / Web 端用的是同一套插件接口（纯 JS、没有平台特定路径），但**没在真实 Linux 主机上跑过**，以你的实际环境为准。
 - 依赖 DSH 的这些能力：系统提示词片段、设置页席位、自建 HTTP 路由、凭据中心、模型流式调用、定时器、会话事件。DSH 大版本升级后请重新验收。
 - 空闲分析用的是**进程内**定时器：DSH 完全退出期间不分析，下次启动会立刻补跑过期的会话。
-- 语音内置脚本的端点和字段是**可覆盖的参考实现**，厂商改版时在设置页改就行，不用改代码。
+- 语音内置脚本的端点和字段是**可覆盖的参考实现**（`endpointOverrides`，或在设置页换成自定义厂商）；厂商改版时一般不用改代码。
+- 自定义厂商的 JSON 模板**不做跨域/内网限制**：它就是你本机发出的一个 HTTP 请求，填 `http://127.0.0.1:8000/tts` 也能用。
 
 ---
 
@@ -498,18 +576,24 @@ dsh-companion-qqbot/
     sticker.js           # 表情包：扫描目录、按名字选图、复制进发送目录
     analyzer.js          # 空闲分析：输入拼装、严格 JSON、重试、应用
     scheduler.js         # 每分钟扫描：每日情绪重掷 + 到期补跑
-    tts.js               # 4 个内置脚本 + 自定义厂商
-    tones.js             # 13 种预制语气
+    tts.js               # 5 个内置脚本 + 合成引擎（含 MiniMax 同步链路）
+    archive.js           # 音频容器解包：厂商返回 tar / zip / gz 时取出真正的音频
+    vendor.js            # 自定义厂商 JSON 模板：编译、占位符、响应取值、旧配置迁移
+    tones.js             # 13 种预制语气 + MiniMax emotion 映射
     voice.js             # 落盘目录与交给模型的下一步指令
     bridge.js            # /api/companion-mode/* 路由与全部动作
+  scripts/
+    dump-prompt.mjs      # 打印本插件真实注入的提示词（--sections / --tools / --analysis）
+  PROMPTS.md             # 本插件注入的提示词总表（哪一段、来自哪、何时出现）
   test/                  # node:test，假时钟 / 假随机 / 假模型，全程离线
 ```
 
 ```bash
-npm test      # node --test test/*.test.mjs
+npm test                              # node --test test/*.test.mjs
+node scripts/dump-prompt.mjs --sections   # 看当前配置下真实拼出来的系统提示词
 ```
 
-测试覆盖状态机边界、4/5 档门控、破裂两步回暖、每日重掷、记忆去重与容量、分析触发与跳过、非法输出重试、提示词顺序与长度/表情包块、沉默概率表与提示词条件、表情包扫描与复制、卡片 CRUD 与级联删除、TTS 字段映射与语气落位、投递通道探测。全部离线，不需要 key。
+测试覆盖状态机边界、4/5 档门控、破裂两步回暖、每日重掷、记忆去重与容量、分析触发与跳过、非法输出重试、提示词顺序与长度/表情包块、沉默概率表与提示词条件、表情包扫描与复制、卡片 CRUD 与级联删除、TTS 字段映射与语气落位、MiniMax 同步接口（hex/base64 两种返回）与 tar 解包、自定义厂商 JSON 模板（编译/占位符/响应取值/旧配置迁移）、投递通道探测。全部离线，不需要 key。
 
 </details>
 

@@ -4,7 +4,14 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { buildPromptText, SECTION_NAME, SECTION_ORDER, buildMemoryBlock, activeBucketId } from '../lib/prompt.js'
+import {
+  buildPromptSections,
+  buildPromptText,
+  SECTION_NAME,
+  SECTION_ORDER,
+  buildMemoryBlock,
+  activeBucketId,
+} from '../lib/prompt.js'
 import {
   BREVITY_RULES,
   FIXED_ITEM,
@@ -42,6 +49,31 @@ function snapshotWith({
 test('片段定位：名字唯一、顺序在人设后缀之后', () => {
   assert.equal(SECTION_NAME, 'companion:preset')
   assert.ok(SECTION_ORDER > 10200)
+})
+
+test('分段视图：段名固定、顺序固定，拼回去与 buildPromptText 完全一致', () => {
+  const snapshot = snapshotWith({
+    card: { id: 'c1', name: '小满', body: '你是小满。', createdAt: 1, updatedAt: 1 },
+    memories: [{ id: 'm1', card: 'c1', content: '对方喜欢猫', createdAt: 1 }],
+    voiceEnabled: true,
+    sticker: { enabled: true, dir: '' },
+  })
+  const sections = buildPromptSections(snapshot, { silenceRoll: 0.99 })
+  assert.deepEqual(
+    sections.map((section) => section.name),
+    ['固定条目 + 回复长度', '人设卡', '当前状态', '沉默', '长期记忆', '规则（堆叠 / 时间 / 保密 / 语音 / 语气菜单）'],
+    '没有表情包目录时段落要消失，且顺序不能变',
+  )
+  assert.equal(
+    sections.map((section) => section.text).join('\n\n'),
+    buildPromptText(snapshot, { silenceRoll: 0.99 }),
+    '分段视图不能改变最终拼出来的提示词',
+  )
+  // 表情包有图时才出现这一段
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-prompt-sections-'))
+  fs.writeFileSync(path.join(dir, '开心.png'), 'x')
+  const withSticker = snapshotWith({ sticker: { enabled: true, dir } })
+  assert.ok(buildPromptSections(withSticker).some((section) => section.name === '表情包'))
 })
 
 test('固定条目逐字出现，且永远在最前；回复长度规则紧随其后', () => {

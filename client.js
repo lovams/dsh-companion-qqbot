@@ -131,6 +131,7 @@ window.__ModuleLoader__.load({
       }),
       hr: { border: 0, borderTop: `1px solid ${C.border}`, margin: '2px 0' },
       hint: { fontSize: 11.5, color: C.sub, margin: 0 },
+      docLink: { color: C.accent, textDecoration: 'none', cursor: 'pointer' },
       error: { fontSize: 12, color: C.danger, margin: 0, whiteSpace: 'pre-wrap' },
       mono: { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 11.5, color: C.sub, wordBreak: 'break-all' },
       table: { width: '100%', borderCollapse: 'collapse', fontSize: 12 },
@@ -148,6 +149,7 @@ window.__ModuleLoader__.load({
 .dsh-cm input:focus, .dsh-cm textarea:focus, .dsh-cm select:focus { border-color: var(--dsw-alias-state-business-primary, #4176e6) !important; }
 .dsh-cm input[type="checkbox"], .dsh-cm input[type="radio"] { accent-color: var(--dsw-alias-state-business-primary, #4176e6); margin: 0; }
 .dsh-cm button:hover:not(:disabled) { filter: brightness(0.96); }
+.dsh-cm a.dsh-cm-doc:hover { text-decoration: underline; }
 .dsh-cm ::-webkit-scrollbar { width: 8px; height: 8px; }
 .dsh-cm ::-webkit-scrollbar-thumb { background: var(--dsw-alias-border-l2, #d4d4d4); border-radius: 4px; }
 `
@@ -696,18 +698,29 @@ window.__ModuleLoader__.load({
       const [keyDraft, setKeyDraft] = useState({})
       const [testText, setTestText] = useState('你好呀，今天过得怎么样？')
       const [audioUrl, setAudioUrl] = useState('')
-      const [custom, setCustom] = useState(voice.custom)
       const [refFile, setRefFile] = useState(null)
       const fileRef = useRef(null)
-      useEffect(() => {
-        setVoiceName(voice.voiceName ?? '')
-        setCustom(voice.custom)
-      }, [voice.voiceName, voice.script, voice.mode])
-
       const allowed = voice.scriptsForMode?.[voice.mode === 'clone' ? 'clone' : 'default'] ?? []
       const script = (voice.scripts ?? []).find((entry) => entry.id === voice.script) ?? voice.scripts?.[0]
       const cloneMode = voice.mode === 'clone'
       const showVoiceName = true
+      const vendors = voice.vendors ?? []
+      // 自定义厂商是一个列表：当前选中的脚本对应哪一家，就从这里取。
+      const isVendor = script?.protocol === 'vendor'
+      const currentVendor = vendors.find((entry) => entry.id === script?.vendorId)
+      const [vendorDraft, setVendorDraft] = useState({
+        id: currentVendor?.id ?? '',
+        json: currentVendor?.json ?? '',
+        voiceName: currentVendor?.voiceName ?? '',
+      })
+      useEffect(() => {
+        setVoiceName(voice.voiceName ?? '')
+      }, [voice.voiceName, voice.script, voice.mode])
+      // 只在切换厂商时同步草稿：保存失败（比如 JSON 语法写错）后刷新不能把正在编辑的内容冲掉。
+      useEffect(() => {
+        const next = (view.voice.vendors ?? []).find((entry) => entry.id === script?.vendorId)
+        setVendorDraft({ id: script?.vendorId ?? '', json: next?.json ?? '', voiceName: next?.voiceName ?? '' })
+      }, [script?.vendorId])
       // 参考音频只有一个声音样本，不分厂商；换厂商时不用重新上传。
       const refAudio = voice.refAudio
 
@@ -762,27 +775,86 @@ window.__ModuleLoader__.load({
                 h(
                   Field,
                   { label: '语音脚本', hint: script?.hint },
-                  h(Select, {
-                    value: voice.script,
-                    onChange: (value) => run('voice.set', { script: value }),
-                    options: (voice.scripts ?? [])
-                      .filter((entry) => allowed.includes(entry.id))
-                      .map((entry) => ({ value: entry.id, label: entry.label })),
-                  }),
+                  h(
+                    'div',
+                    { style: S.row },
+                    h(
+                      'div',
+                      { style: { flex: 1, minWidth: 200 } },
+                      h(Select, {
+                        value: voice.script,
+                        onChange: (value) => run('voice.set', { script: value }),
+                        options: (voice.scripts ?? [])
+                          .filter((entry) => allowed.includes(entry.id))
+                          .map((entry) => ({
+                            value: entry.id,
+                            label: entry.protocol === 'vendor' ? `自定义 · ${entry.label}` : entry.label,
+                          })),
+                      }),
+                    ),
+                    cloneMode
+                      ? null
+                      : Btn({
+                          kind: 'ghost',
+                          disabled: busy || vendors.length >= (voice.vendorsMax ?? 12),
+                          title: '每一家厂商一份 JSON，可以加多家',
+                          onClick: () => void run('voice.vendor.create'),
+                          children: '＋ 新建自定义厂商',
+                        }),
+                  ),
                 ),
                 showVoiceName
                   ? h(
                       Field,
-                      { label: '音色名称', hint: '音色名称请参考对应厂商官方文档填写' },
+                      {
+                        label: '音色名称',
+                        // 提示语只留一份：脚本下拉框那边不再重复这句，正文这里直接挂官方文档外链。
+                        hint: isVendor
+                          ? '选填。留空就用 JSON 里写死的音色；填了就替换模板里的 {{voice}}（那一整条键会变成这个值）。'
+                          : h(
+                              'span',
+                              null,
+                              '音色名称请参考对应厂商官方文档填写',
+                              script?.voiceDocs
+                                ? h(
+                                    'span',
+                                    null,
+                                    ' · ',
+                                    h(
+                                      'a',
+                                      {
+                                        className: 'dsh-cm-doc',
+                                        href: script.voiceDocs,
+                                        target: '_blank',
+                                        rel: 'noopener noreferrer',
+                                        style: S.docLink,
+                                        title: '打开厂商官方音色文档',
+                                      },
+                                      '官方音色文档 ↗',
+                                    ),
+                                  )
+                                : null,
+                            ),
+                      },
                       h(
                         'div',
                         { style: S.row },
                         h(Input, {
-                          value: voiceName,
-                          onChange: setVoiceName,
+                          value: isVendor ? vendorDraft.voiceName : voiceName,
+                          onChange: isVendor
+                            ? (value) => setVendorDraft({ ...vendorDraft, voiceName: value })
+                            : setVoiceName,
                           placeholder: script?.voiceExample || '按厂商文档填写',
                         }),
-                        Btn({ kind: 'primary', disabled: busy, onClick: () => run('voice.set', { voiceName }), children: '保存' }),
+                        Btn({
+                          kind: 'primary',
+                          disabled: busy,
+                          onClick: () =>
+                            isVendor
+                              ? run('voice.vendor.update', { id: vendorDraft.id, voiceName: vendorDraft.voiceName })
+                              : run('voice.set', { voiceName }),
+                          children: '保存',
+                        }),
                       ),
                     )
                   : null,
@@ -798,7 +870,7 @@ window.__ModuleLoader__.load({
                     options: (voice.tones ?? []).map((tone) => ({ value: tone.id, label: tone.label })),
                   }),
                 ),
-                script?.supportsInstruction === false
+                script?.supportsTone === false
                   ? h('p', { style: S.hint }, '当前脚本的协议没有风格指令字段，语气设置对它不生效。')
                   : null,
                 cloneMode
@@ -877,73 +949,65 @@ window.__ModuleLoader__.load({
                     h('span', { style: S.badge(script?.hasKey ? 'success' : 'danger') }, script?.hasKey ? '已配置' : '未配置'),
                   ),
                 ),
-                script?.id === 'custom'
+                isVendor
                   ? h(
                       'div',
-                      { style: { ...S.panel, background: C.bg2, padding: 10 } },
-                      h('h5', { style: S.panelTitle }, '自定义厂商'),
+                      { style: { ...S.panel, background: C.bg2, padding: 10, gap: 8 } },
                       h(
                         'div',
-                        { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 8 } },
-                        h(Field, { label: '厂商名称' }, h(Input, { value: custom.name, onChange: (value) => setCustom({ ...custom, name: value }) })),
-                        h(Field, { label: '服务端点' }, h(Input, { value: custom.endpoint, onChange: (value) => setCustom({ ...custom, endpoint: value }), placeholder: 'http://127.0.0.1:8000/tts' })),
-                        h(Field, { label: '模型名' }, h(Input, { value: custom.model, onChange: (value) => setCustom({ ...custom, model: value }) })),
-                        h(
-                          Field,
-                          { label: '鉴权方式' },
-                          h(Select, {
-                            value: custom.authType,
-                            onChange: (value) => setCustom({ ...custom, authType: value }),
-                            options: [
-                              { value: 'bearer', label: 'Authorization: Bearer <key>' },
-                              { value: 'header', label: '自定义 Header' },
-                              { value: 'none', label: '无鉴权' },
-                            ],
-                          }),
-                        ),
-                        custom.authType === 'header'
-                          ? h(Field, { label: 'Header 名' }, h(Input, { value: custom.authHeaderName, onChange: (value) => setCustom({ ...custom, authHeaderName: value }) }))
-                          : null,
-                        h(Field, { label: '文本字段' }, h(Input, { value: custom.request.textField, onChange: (value) => setCustom({ ...custom, request: { ...custom.request, textField: value } }) })),
-                        h(Field, { label: '音色字段' }, h(Input, { value: custom.request.voiceField, onChange: (value) => setCustom({ ...custom, request: { ...custom.request, voiceField: value } }) })),
-                        h(Field, { label: '参考音频字段' }, h(Input, { value: custom.request.refAudioField, onChange: (value) => setCustom({ ...custom, request: { ...custom.request, refAudioField: value } }) })),
-                        h(Field, { label: '参考音频格式字段' }, h(Input, { value: custom.request.refFormatField, onChange: (value) => setCustom({ ...custom, request: { ...custom.request, refFormatField: value } }) })),
-                        h(
-                          Field,
-                          { label: '响应类型' },
-                          h(Select, {
-                            value: custom.response.kind,
-                            onChange: (value) => setCustom({ ...custom, response: { ...custom.response, kind: value } }),
-                            options: [
-                              { value: 'url', label: '音频 URL' },
-                              { value: 'base64', label: 'base64 字段' },
-                              { value: 'binary', label: '二进制响应' },
-                            ],
-                          }),
-                        ),
-                        custom.response.kind === 'binary'
-                          ? null
-                          : h(
-                              Field,
-                              { label: '响应取值路径', hint: '点分路径，例如 data.audio_url' },
-                              h(Input, { value: custom.response.path, onChange: (value) => setCustom({ ...custom, response: { ...custom.response, path: value } }) }),
-                            ),
+                        { style: S.row },
+                        h('h5', { style: S.panelTitle }, `自定义厂商 · ${script?.label ?? ''}`),
+                        h('div', { style: { flex: 1 } }),
+                        currentVendor
+                          ? h('span', { style: S.badge() }, `${(vendorDraft.json ?? '').length} / ${voice.vendorJsonMax ?? 20000} 字符`)
+                          : h('span', { style: S.badge('danger') }, '已删除'),
                       ),
                       h(
-                        Field,
-                        { label: '额外请求字段（JSON 对象）', hint: '会合并进请求体，例如 {"speed": 1.0}' },
-                        h(TextArea, {
-                          value: JSON.stringify(custom.request.extra ?? {}, null, 2),
-                          rows: 3,
-                          onChange: (value) => {
-                            try {
-                              const parsed = value.trim() ? JSON.parse(value) : {}
-                              setCustom({ ...custom, request: { ...custom.request, extra: parsed } })
-                            } catch {}
+                        'p',
+                        { style: S.hint },
+                        '上面只填音色和 API-KEY 也行，其余全部照厂商官方文档粘进下面这份 JSON：endpoint 是服务地址，body 是请求体，文本位置写成 "{{text}}"。不同厂商的字段规定差别很大；如果拼不通，就把音色、API-KEY 也直接写死在 JSON 里（那就别填上面两项）。',
+                      ),
+                      h(TextArea, {
+                        value: vendorDraft.json ?? '',
+                        onChange: (value) => setVendorDraft({ ...vendorDraft, json: value }),
+                        placeholder: voice.vendorExample ?? '{}',
+                        rows: 16,
+                      }),
+                      h(
+                        'div',
+                        { style: S.row },
+                        Btn({
+                          kind: 'primary',
+                          disabled: busy || !currentVendor,
+                          onClick: () =>
+                            run('voice.vendor.update', {
+                              id: vendorDraft.id,
+                              json: vendorDraft.json,
+                              voiceName: vendorDraft.voiceName,
+                            }),
+                          children: '保存 JSON',
+                        }),
+                        Btn({
+                          kind: 'ghost',
+                          disabled: busy,
+                          onClick: () => setVendorDraft({ ...vendorDraft, json: voice.vendorExample ?? '' }),
+                          children: '填入示例',
+                        }),
+                        Btn({
+                          kind: 'danger',
+                          disabled: busy || !currentVendor,
+                          onClick: () => {
+                            if (!window.confirm(`删除自定义厂商「${script?.label ?? ''}」？它的 JSON 与 API-KEY 会一起清掉。`)) return
+                            void run('voice.vendor.remove', { id: vendorDraft.id })
                           },
+                          children: '删除该厂商',
                         }),
                       ),
-                      h(Btn, { kind: 'primary', disabled: busy, onClick: () => run('voice.set', { custom }), children: '保存自定义厂商' }),
+                      h(
+                        'p',
+                        { style: S.hint },
+                        '可用占位符：{{text}} 要念的文本（必须有）· {{voice}} 上面的音色（留空则整条省略）· {{apiKey}} 上面的 key（写了它就关掉自动 Bearer）· {{tone}} 语气指令。',
+                      ),
                     )
                   : null,
                 h('hr', { style: S.hr }),
@@ -958,6 +1022,15 @@ window.__ModuleLoader__.load({
                       kind: 'primary',
                       disabled: busy,
                       onClick: async () => {
+                        // 自定义厂商：先存下正在编辑的 JSON 再试听，否则测的是旧配置。
+                        if (isVendor && currentVendor) {
+                          const saved = await run('voice.vendor.update', {
+                            id: vendorDraft.id,
+                            json: vendorDraft.json,
+                            voiceName: vendorDraft.voiceName,
+                          })
+                          if (!saved?.ok) return
+                        }
                         const result = await run('voice.test', { text: testText })
                         if (result?.ok) setAudioUrl(result.value.url)
                       },
@@ -966,7 +1039,11 @@ window.__ModuleLoader__.load({
                   ),
                   audioUrl ? h('audio', { controls: true, src: audioUrl, style: { width: '100%', marginTop: 6 } }) : null,
                 ),
-                h('p', { style: S.hint }, `自定义端点覆盖：${Object.keys(voice.endpointOverrides ?? {}).length} 项。合成结果保存在 ${view.dataDir}/audio。`),
+                h(
+                  'p',
+                  { style: S.hint },
+                  `自定义厂商 ${vendors.length} / ${voice.vendorsMax ?? 12} 家；试听只合成不发送，用来验证 key 与端点。合成结果保存在 ${view.dataDir}/audio。`,
+                ),
               )
             : null,
         ),

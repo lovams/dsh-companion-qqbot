@@ -91,6 +91,21 @@ function flatten(tree, out = []) {
   return out
 }
 
+/** 收集真正会渲染出来的文本（每个叶子只收一次，父节点不重复计数）。 */
+function collectText(node, out = []) {
+  if (typeof node === 'string' || typeof node === 'number') {
+    out.push(String(node))
+    return out
+  }
+  if (Array.isArray(node)) {
+    for (const child of node) collectText(child, out)
+    return out
+  }
+  if (!node || typeof node !== 'object') return out
+  if (typeof node.type === 'function') return collectText(node.type(node.props ?? {}), out)
+  return collectText(node.props?.children, out)
+}
+
 /** 用给定 view 与标签页渲染一次设置页。 */
 function renderTab(view, tab) {
   const { exports, styles } = loadClient({ 1: view, 4: tab })
@@ -259,20 +274,86 @@ test('语音页：文件选择框被隐藏并用自绘按钮触发（原生控�
   assert.ok(css.includes('.dsh-cm'), '样式必须限定在 .dsh-cm 作用域内')
 })
 
-test('语音页：音色名称提示与厂商示例来自后端脚本定义', async () => {
+test('语音页：音色名称提示只出现一次，旁边直接给厂商官方音色文档外链', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-voice-hint-'))
   const store = createStore({ dir })
   const credentials = { describe: async () => ({ configured: false }), set: async () => {}, unset: async () => {} }
   const bridge = createBridge({ store, dir, credentials })
+
+  // 音色示例与文档地址都来自后端脚本定义；这里按内置的三个默认音色脚本各渲染一次。
+  const cases = [
+    ['mimo-2.5tts', 'https://mimo.mi.com/docs/zh-CN/api/audio/tts-post', '冰糖 / 茉莉 / 苏打 / 白桦'],
+    ['qwen-audio-3.1-tts', 'https://platform.qianwenai.com/docs/developer-guides/speech/voice-list/qwen-audio-tts', 'longanhuan_v3.1'],
+    ['minimax', 'https://platform.minimax.cn/docs/faq/system-voice-id', 'Chinese (Mandarin)_Lyrical_Voice'],
+  ]
+  const fixedHint = '音色名称请参考对应厂商官方文档填写'
+  for (const [scriptId, docs, placeholder] of cases) {
+    await store.mutate((snapshot) => {
+      snapshot.ui.voice = { ...snapshot.ui.voice, enabled: true, mode: 'default', script: scriptId }
+      return snapshot
+    })
+    const view = (await bridge.buildState()).value
+    const { tree } = renderTab(view, 'voice')
+    // 必须摊平后再断言：函数组件在原始树里只是引用，字符串不会出现在 JSON 里。
+    const nodes = flatten(tree)
+    const rendered = JSON.stringify(nodes, (key, value) => (typeof value === 'function' ? `[fn:${key}]` : value))
+    // 只数叶子文本，父节点因为嵌套会把同一句话再数一遍。
+    const text = collectText(tree).join('\n')
+    assert.equal(
+      text.split(fixedHint).length - 1,
+      1,
+      `${scriptId}：固定提示语只能出现一次（脚本提示里曾重复一遍）`,
+    )
+    assert.ok(rendered.includes(docs), `${scriptId}：音色名称旁要有官方文档外链`)
+    assert.ok(rendered.includes('官方音色文档'), `${scriptId}：外链要有可点的文案`)
+    assert.ok(rendered.includes(placeholder), `${scriptId}：占位示例应来自脚本定义`)
+  }
+})
+
+test('语音页：自定义厂商可以新建多家，只留音色/API-KEY 与一份 JSON', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-voice-vendor-'))
+  const store = createStore({ dir })
+  const credentials = { describe: async () => ({ configured: false }), set: async () => {}, unset: async () => {} }
+  const bridge = createBridge({ store, dir, credentials })
+  const created = await bridge.action({ type: 'voice.vendor.create', payload: {} })
+  await bridge.action({ type: 'voice.vendor.create', payload: {} })
   await store.mutate((snapshot) => {
-    snapshot.ui.voice = { ...snapshot.ui.voice, enabled: true, mode: 'default', script: 'mimo-2.5tts' }
+    snapshot.ui.voice = { ...snapshot.ui.voice, enabled: true, mode: 'default', script: created.value.script }
+    return snapshot
+  })
+  const view = (await bridge.buildState()).value
+  assert.equal(view.voice.vendors.length, 2, '可以同时存在多家自定义厂商')
+
+  const { tree } = renderTab(view, 'voice')
+  const nodes = flatten(tree)
+  const rendered = JSON.stringify(nodes, (key, value) => (typeof value === 'function' ? `[fn:${key}]` : value))
+  assert.ok(rendered.includes('＋ 新建自定义厂商'), '要能再建一家')
+  assert.ok(rendered.includes('保存 JSON'))
+  assert.ok(rendered.includes('填入示例'))
+  assert.ok(rendered.includes('删除该厂商'))
+  assert.ok(rendered.includes('{{text}}'), '提示里要说明占位符怎么写')
+  assert.ok(rendered.includes('留空就用 JSON 里写死的音色'), '要告诉用户音色可以留空')
+  const areas = nodes.filter((node) => node.type === 'textarea')
+  assert.equal(areas.length, 1, '自定义厂商只保留一个 JSON 文本框')
+  assert.ok(String(areas[0].props.value).includes('endpoint'), '预填模板应带 endpoint')
+  assert.equal(rendered.includes('undefined'), false)
+})
+
+test('语音页：MiniMax 不把语气提示成「不生效」（它走 emotion 枚举）', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-voice-minimax-'))
+  const store = createStore({ dir })
+  const credentials = { describe: async () => ({ configured: false }), set: async () => {}, unset: async () => {} }
+  const bridge = createBridge({ store, dir, credentials })
+  await store.mutate((snapshot) => {
+    snapshot.ui.voice = { ...snapshot.ui.voice, enabled: true, mode: 'default', script: 'minimax' }
     return snapshot
   })
   const view = (await bridge.buildState()).value
   const { tree } = renderTab(view, 'voice')
   const rendered = JSON.stringify(tree, (key, value) => (typeof value === 'function' ? `[fn:${key}]` : value))
-  assert.ok(rendered.includes('音色名称请参考对应厂商官方文档填写'), '固定提示语不能改')
-  assert.ok(rendered.includes('mimo_default'), '音色示例应来自脚本定义')
+  assert.ok(rendered.includes('MiniMax'))
+  assert.equal(rendered.includes('语气设置对它不生效'), false)
+  assert.equal(rendered.includes('undefined'), false)
 })
 
 test('表情包页：开关、目录、图片列表与「不联网」提示都在', async () => {

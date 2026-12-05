@@ -14,6 +14,7 @@ import path from 'node:path'
 import { apply, inject, name } from '../agent.js'
 import { createStore } from '../lib/store.js'
 import { FIXED_ITEM } from '../lib/defaults.js'
+import { mp3Bytes } from './support/archives.mjs'
 
 function mount(dir, extra = {}) {
   const sections = []
@@ -163,18 +164,25 @@ test('语音工具：只落盘不发送，把 file_path 与「自己调发送工
   await store.mutate((snapshot) => {
     snapshot.ui.voice.enabled = true
     snapshot.ui.voice.mode = 'default'
-    snapshot.ui.voice.script = 'custom'
-    snapshot.ui.voice.custom = {
-      ...snapshot.ui.voice.custom,
-      endpoint: 'http://127.0.0.1:9999/tts',
-      authType: 'none',
-      request: { ...snapshot.ui.voice.custom.request },
-      response: { kind: 'binary', path: '' },
-    }
+    snapshot.ui.voice.script = 'vendor:v_local'
+    snapshot.ui.voice.vendors = [
+      {
+        id: 'v_local',
+        voiceName: '',
+        json: JSON.stringify({
+          name: '本机 TTS',
+          endpoint: 'http://127.0.0.1:9999/tts',
+          auth: 'none',
+          body: { text: '{{text}}' },
+        }),
+        createdAt: 0,
+        updatedAt: 0,
+      },
+    ]
     return snapshot
   })
   const originalFetch = globalThis.fetch
-  globalThis.fetch = async () => new Response(Buffer.from([1, 2, 3]), { status: 200, headers: { 'content-type': 'audio/mpeg' } })
+  globalThis.fetch = async () => new Response(mp3Bytes([1, 2, 3]), { status: 200, headers: { 'content-type': 'audio/mpeg' } })
   try {
     const { tools, executed } = mount(dir)
     const { definition } = toolOf(tools, 'companion_speak')
