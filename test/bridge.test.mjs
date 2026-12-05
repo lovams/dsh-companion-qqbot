@@ -141,6 +141,77 @@ test('状态操作：好感 ±1、情绪 ±1、解除破裂、档位文案', asy
   assert.equal(ctx.store.read().states.default.tiers, null)
 })
 
+test('状态操作：手动 +1 可越过 3 档到 4/5，情绪可以降到 0', async () => {
+  const ctx = setup()
+  await ctx.store.mutate((snapshot) => {
+    snapshot.states.default = {
+      ...initialState(0, () => 0.5),
+      affection: 3,
+      emotion: 3,
+      dayKey: '2026-11-28',
+    }
+    return snapshot
+  })
+
+  const four = await ctx.action('state.affection', { cardId: 'default', delta: 1 })
+  assert.equal(four.ok, true)
+  assert.equal(ctx.store.read().states.default.affection, 4, '手动 +1 不受对话上限约束')
+  await ctx.action('state.affection', { cardId: 'default', delta: 1 })
+  assert.equal(ctx.store.read().states.default.affection, 5)
+  const max = await ctx.action('state.affection', { cardId: 'default', delta: 1 })
+  assert.equal(max.value.note, 'at-max')
+  assert.equal(ctx.store.read().states.default.affection, 5)
+
+  for (let index = 0; index < 4; index += 1) await ctx.action('state.emotion', { cardId: 'default', delta: -1 })
+  assert.equal(ctx.store.read().states.default.emotion, 0, '情绪可以到 0（疲惫/悲伤）')
+  await ctx.action('state.emotion', { cardId: 'default', delta: -1 })
+  assert.equal(ctx.store.read().states.default.emotion, 0, '情绪下限是 0')
+
+  const view = (await ctx.bridge.buildState()).value
+  assert.deepEqual(view.affectionValues, [-1, 0, 1, 2, 3, 4, 5])
+  assert.deepEqual(view.emotionValues, [0, 1, 2, 3])
+})
+
+test('档位文案：七档可以分别保存，缺项回落到默认', async () => {
+  const ctx = setup()
+  const tiers = { '-1': 'a', 0: 'b', 1: 'c', 2: 'd', 3: 'e', 4: 'f', 5: 'g' }
+  const saved = await ctx.action('state.setTiers', { cardId: 'default', tiers })
+  assert.equal(saved.ok, true)
+  assert.deepEqual(ctx.store.read().states.default.tiers, tiers)
+  await ctx.action('state.setTiers', { cardId: 'default', tiers: { 4: '相恋自定义' } })
+  assert.equal(ctx.store.read().states.default.tiers[4], '相恋自定义')
+  assert.equal(ctx.store.read().states.default.tiers[5].length > 0, true, '缺的 5 档要用默认值补上')
+})
+
+test('表情包：设置文件夹、视图列出图片，非法目录被拒', async () => {
+  const ctx = setup()
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-sticker-bridge-'))
+  fs.writeFileSync(path.join(dir, '开心.png'), 'x')
+  fs.mkdirSync(path.join(dir, '子目录'))
+  fs.writeFileSync(path.join(dir, '子目录', '晚安.jpg'), 'x')
+  fs.writeFileSync(path.join(dir, '说明.txt'), 'x')
+
+  const bad = await ctx.action('sticker.set', { dir: path.join(dir, '不存在') })
+  assert.equal(bad.ok, false)
+  assert.equal(bad.code, 'invalid-dir')
+
+  const saved = await ctx.action('sticker.set', { enabled: true, dir })
+  assert.equal(saved.ok, true)
+  assert.equal(ctx.store.read().ui.sticker.enabled, true)
+  assert.equal(ctx.store.read().ui.sticker.dir, dir)
+
+  const view = (await ctx.bridge.buildState()).value
+  assert.equal(view.sticker.ok, true)
+  assert.equal(view.sticker.count, 2)
+  assert.deepEqual(view.sticker.names.sort(), ['开心.png', '子目录/晚安.jpg'].sort())
+  assert.equal(view.sticker.online, false, '本版不联网获取表情包')
+  assert.ok(view.sticker.formats.includes('png'))
+
+  await ctx.action('sticker.set', { enabled: false })
+  assert.equal((await ctx.bridge.buildState()).value.sticker.enabled, false)
+  assert.equal(ctx.store.read().ui.sticker.dir, dir, '只关开关不清路径')
+})
+
 test('记忆：删除单条与清空', async () => {
   const ctx = setup()
   await ctx.store.mutate((snapshot) => {

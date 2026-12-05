@@ -1,13 +1,30 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 
 import { buildPromptText, SECTION_NAME, SECTION_ORDER, buildMemoryBlock, activeBucketId } from '../lib/prompt.js'
-import { FIXED_ITEM, INJECT_MEMORY_MAX_CHARS, INJECT_MEMORY_MAX_ITEMS, SILENCE_OPTION_TEXT } from '../lib/defaults.js'
+import {
+  BREVITY_RULES,
+  FIXED_ITEM,
+  INJECT_MEMORY_MAX_CHARS,
+  INJECT_MEMORY_MAX_ITEMS,
+  SILENCE_OPTION_TEXT,
+} from '../lib/defaults.js'
 import { defaultStore, normalizeStore } from '../lib/store.js'
 import { initialState } from '../lib/state.js'
 import { charLength } from '../lib/util.js'
 
-function snapshotWith({ card, state, memories, activeCardId, voiceEnabled = false, silenceEnabled }) {
+function snapshotWith({
+  card,
+  state,
+  memories,
+  activeCardId,
+  voiceEnabled = false,
+  silenceEnabled,
+  sticker,
+}) {
   const base = defaultStore()
   if (card) {
     base.cards = [card]
@@ -17,6 +34,7 @@ function snapshotWith({ card, state, memories, activeCardId, voiceEnabled = fals
   if (activeCardId === null) base.ui.activeCardId = null
   if (memories) base.memories[card ? card.id : 'default'] = memories
   base.ui.voice.enabled = voiceEnabled
+  if (sticker) base.ui.sticker = { ...base.ui.sticker, ...sticker }
   if (silenceEnabled !== undefined) base.ui.reply.silenceEnabled = silenceEnabled
   return normalizeStore(base)
 }
@@ -26,11 +44,16 @@ test('片段定位：名字唯一、顺序在人设后缀之后', () => {
   assert.ok(SECTION_ORDER > 10200)
 })
 
-test('固定条目逐字出现，且永远在最前', () => {
+test('固定条目逐字出现，且永远在最前；回复长度规则紧随其后', () => {
   const snapshot = snapshotWith({ card: { id: 'c1', name: '小满', body: '你是小满。', createdAt: 1, updatedAt: 1 } })
   const text = buildPromptText(snapshot)
   assert.ok(text.startsWith(FIXED_ITEM), '固定条目必须在开头逐字出现')
   assert.equal(text.split(FIXED_ITEM).length, 2, '固定条目只出现一次')
+  assert.ok(text.includes(BREVITY_RULES), '回复长度规则必须在固定条目块里')
+  const brevityAt = text.indexOf('## 回复长度')
+  const personaAt = text.indexOf('## 人设')
+  assert.ok(brevityAt > 0 && personaAt > brevityAt, '长度规则要在人设之前')
+  assert.ok(text.includes('不超过 60 字'))
 })
 
 test('顺序：固定条目 → 人设 → 状态 → 记忆 → 规则', () => {
@@ -192,4 +215,56 @@ test('沉默块位置：状态之后、记忆之前', () => {
   const silenceAt = text.indexOf('【沉默的时机】')
   const memoryAt = text.indexOf('【长期记忆】')
   assert.ok(stateAt >= 0 && silenceAt > stateAt && memoryAt > silenceAt, `顺序错误：${stateAt}/${silenceAt}/${memoryAt}`)
+})
+
+// ── 新档位 ─────────────────────────────────────────────────────────────────
+
+test('状态块：4/5 档与 0 情绪都有标签和文案', () => {
+  const text = buildPromptText(
+    snapshotWith({ card: cardX, state: { ...initialState(0, () => 0.5), affection: 5, emotion: 0 } }),
+  )
+  assert.ok(text.includes('好感度：5（热恋）'))
+  assert.ok(text.includes('情绪：0（疲惫）'))
+  assert.ok(text.includes('热恋期'))
+})
+
+// ── 表情包 ────────────────────────────────────────────────────────────────
+
+function stickerDir() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-stickers-'))
+  fs.writeFileSync(path.join(dir, '开心.png'), 'x')
+  fs.writeFileSync(path.join(dir, '委屈.gif'), 'x')
+  fs.writeFileSync(path.join(dir, '说明.txt'), 'x')
+  return dir
+}
+
+test('表情包：关闭或目录为空时整块省略', () => {
+  const dir = stickerDir()
+  const off = buildPromptText(snapshotWith({ card: cardX }))
+  assert.equal(off.includes('## 表情包'), false)
+
+  const empty = buildPromptText(snapshotWith({ card: cardX, sticker: { enabled: true } }))
+  assert.equal(empty.includes('## 表情包'), false, '没有目录时不注入')
+
+  const on = buildPromptText(snapshotWith({ card: cardX, sticker: { enabled: true, dir } }))
+  assert.ok(on.includes('## 表情包'))
+  assert.ok(on.includes('- 开心.png'))
+  assert.ok(on.includes('- 委屈.gif'))
+  assert.equal(on.includes('说明.txt'), false, '只列图片')
+  assert.ok(on.includes('companion_sticker'))
+  assert.ok(on.includes('不负责发送'))
+})
+
+test('表情包块位置：记忆之后、规则之前', () => {
+  const dir = stickerDir()
+  const snapshot = snapshotWith({
+    card: cardX,
+    memories: [{ id: 'm1', card: 'c1', content: '对方喜欢猫', createdAt: 1 }],
+    sticker: { enabled: true, dir },
+  })
+  const text = buildPromptText(snapshot)
+  const memoryAt = text.indexOf('【长期记忆】')
+  const stickerAt = text.indexOf('## 表情包')
+  const rulesAt = text.indexOf('## 关系与表达的堆叠规则')
+  assert.ok(memoryAt >= 0 && stickerAt > memoryAt && rulesAt > stickerAt, `顺序错误：${memoryAt}/${stickerAt}/${rulesAt}`)
 })

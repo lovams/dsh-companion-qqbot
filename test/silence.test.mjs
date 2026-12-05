@@ -9,19 +9,22 @@ import { buildSilenceBlock, shouldNudge, silenceNudgeProbability, silenceScore }
 
 const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} != ${expected}`)
 
-test('数值夹取：好感 -1…3、情绪 1…3，合计直接相加', () => {
-  assert.deepEqual(silenceScore({ affection: 99, emotion: -5 }), { affection: 3, emotion: 1, score: 4 })
+test('数值夹取：好感 -1…5、情绪 0…3，合计直接相加', () => {
+  assert.deepEqual(silenceScore({ affection: 99, emotion: -5 }), { affection: 5, emotion: 0, score: 5 })
   assert.deepEqual(silenceScore({ affection: -9, emotion: 9 }), { affection: -1, emotion: 3, score: 2 })
   assert.deepEqual(silenceScore({}), { affection: 0, emotion: 2, score: 2 })
 })
 
-test('概率表：只有三个低档组合会掷骰', () => {
+test('概率表：低档组合会掷骰，新增情绪 0 与原有档位保持单调', () => {
+  near(silenceNudgeProbability({ affection: -1, emotion: 0 }), 0.8)
   near(silenceNudgeProbability({ affection: -1, emotion: 1 }), 0.7)
   near(silenceNudgeProbability({ affection: -1, emotion: 2 }), 0.45)
+  near(silenceNudgeProbability({ affection: 0, emotion: 0 }), 0.3)
   near(silenceNudgeProbability({ affection: 0, emotion: 1 }), 0.2)
   assert.equal(silenceNudgeProbability({ affection: 0, emotion: 2 }), 0)
   assert.equal(silenceNudgeProbability({ affection: 1, emotion: 1 }), 0)
   assert.equal(silenceNudgeProbability({ affection: 3, emotion: 3 }), 0)
+  assert.equal(silenceNudgeProbability({ affection: 5, emotion: 3 }), 0)
 })
 
 test('阈值大于 1 的组合一律不掷骰（哪怕表里恰好有值）', () => {
@@ -41,8 +44,10 @@ test('阈值大于 1 的组合一律不掷骰（哪怕表里恰好有值）', ()
 })
 
 test('关系破裂：同一档位 +15%', () => {
+  near(silenceNudgeProbability({ affection: -1, emotion: 0, broken: true }), 0.95)
   near(silenceNudgeProbability({ affection: -1, emotion: 1, broken: true }), 0.85)
   near(silenceNudgeProbability({ affection: -1, emotion: 2, broken: true }), 0.6)
+  near(silenceNudgeProbability({ affection: 0, emotion: 0, broken: true }), 0.45)
 })
 
 test('掷骰边界：左闭右开，非法值视为未命中', () => {

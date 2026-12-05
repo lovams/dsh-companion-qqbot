@@ -362,7 +362,7 @@ window.__ModuleLoader__.load({
       }, [bucket?.id, bucket?.state?.updatedAt])
       if (!bucket) return h('p', { style: S.hint }, '暂无可用数据桶。')
 
-      const tierKeys = ['-1', '0', '1', '2', '3']
+      const tierKeys = ['-1', '0', '1', '2', '3', '4', '5']
 
       return h(
         'div',
@@ -421,14 +421,19 @@ window.__ModuleLoader__.load({
           h(
             'p',
             { style: S.hint },
-            '好感范围 -1…3；只有在 -1 时继续 -1 才会进入「已破裂」。破裂后第一次 +1 仅解除破裂（好感仍为 -1），再一次 +1 才回到 0。',
+            '好感范围 -1…5；空闲分析在普通对话里最多推到 3（亲密），4（相恋）只在出现表白或确认关系时进入，5（热恋）还要求明确的热恋表达。只有 -1 时继续 -1 才会进入「已破裂」。破裂后第一次 +1 仅解除破裂（好感仍为 -1），再一次 +1 才回到 0。',
+          ),
+          h(
+            'p',
+            { style: S.hint },
+            '上面的「好感 +1」是手动操作，可以直接越过 3 档（用来调状态或测试 4/5 档）；空闲分析不会这样跳。',
           ),
         ),
         h(
           'div',
           { style: S.panel },
           h('h4', { style: S.panelTitle }, '好感档位文案'),
-          h('p', { style: S.hint }, '这五段文字会直接进入系统提示词，控制该档位的距离与语气；改动下一次请求即生效。'),
+          h('p', { style: S.hint }, '这七段文字会直接进入系统提示词，控制该档位的距离与语气；改动下一次请求即生效。'),
           tiers
             ? h(
                 'div',
@@ -583,12 +588,102 @@ window.__ModuleLoader__.load({
           h(
             'p',
             { style: S.hint },
-            '概率只在「好感 + 情绪 ≤ 1」时生效：疏远 + 低落 70%、疏远 + 平常 45%、中立 + 低落 20%；关系破裂再 +15%。合计更高时不掷骰，只按基础规则走。',
+            '概率只在「好感 + 情绪 ≤ 1」时生效：疏远 + 疲惫 80%、疏远 + 低落 70%、疏远 + 平常 45%、中立 + 疲惫 30%、中立 + 低落 20%；关系破裂再 +15%。合计更高时不掷骰，只按基础规则走。',
           ),
           h(
             'p',
             { style: S.hint },
             '这一档里被点名的场景（话没说完、敷衍的招呼、挑衅…）本来就更倾向不回；上面的概率是每轮额外再推一把的机会。',
+          ),
+        ),
+      )
+    }
+
+    // ── 表情包 ──────────────────────────────────────────────────────────────
+    function StickerTab({ view, run, busy }) {
+      const sticker = view.sticker ?? {}
+      const [dir, setDir] = useState(sticker.dir ?? '')
+      useEffect(() => {
+        setDir(sticker.dir ?? '')
+      }, [sticker.dir])
+      const enabled = sticker.enabled === true
+      const names = sticker.names ?? []
+      const count = sticker.count ?? 0
+      const statusTone = !enabled ? undefined : !sticker.ok ? 'danger' : count > 0 ? 'success' : undefined
+      const statusText = !enabled
+        ? sticker.ok && count > 0
+          ? `未启用（已找到 ${count} 张）`
+          : '未启用'
+        : !sticker.ok
+          ? `不可用：${sticker.error ?? '还没有设置文件夹'}`
+          : count > 0
+            ? `可读取：${count} 张`
+            : '可读取：0 张'
+
+      return h(
+        'div',
+        { style: { display: 'flex', flexDirection: 'column', gap: 12 } },
+        h(
+          'div',
+          { style: S.panel },
+          h(
+            'div',
+            { style: S.row },
+            h('h4', { style: S.panelTitle }, '表情包'),
+            h('div', { style: { flex: 1 } }),
+            h(Switch, {
+              checked: enabled,
+              onChange: (value) => run('sticker.set', { enabled: value }),
+              label: '启用表情包',
+            }),
+          ),
+          h(
+            'p',
+            { style: S.hint },
+            '自己准备一批表情包图片放进一个文件夹，把文件夹路径填在下面即可。插件只读这个目录：不联网、不上传，模型从文件名里挑一张，再通过 QQ 的发送工具发出去。',
+          ),
+          h(
+            Field,
+            {
+              label: '文件夹路径',
+              hint: '填绝对路径（Windows 例：D:\\stickers\\小满；Linux 例：/home/me/stickers）。最多下探 2 层子目录。',
+            },
+            h(
+              'div',
+              { style: S.row },
+              h(Input, {
+                value: dir,
+                onChange: setDir,
+                placeholder: '例如 D:\\stickers\\小满',
+                style: { flex: 1, minWidth: 220 },
+              }),
+              Btn({ kind: 'primary', disabled: busy, onClick: () => run('sticker.set', { dir }), children: '保存路径' }),
+            ),
+          ),
+          h(
+            'div',
+            { style: S.row },
+            h('span', { style: S.badge(statusTone) }, statusText),
+            h('span', { style: S.badge() }, `支持 ${(sticker.formats ?? []).join(' / ')}`),
+            h('span', { style: S.badge() }, '联网获取：未开启'),
+            h('div', { style: { flex: 1 } }),
+            Btn({ kind: 'ghost', disabled: busy, onClick: () => run('noop'), children: '重新扫描' }),
+          ),
+          h('p', { style: S.hint }, `单目录最多收录 ${sticker.maxFiles ?? 200} 张；提示词里最多列出前 ${sticker.promptMax ?? 60} 张。`),
+          names.length === 0
+            ? h('p', { style: S.hint }, sticker.ok ? '这个文件夹里还没有支持格式的图片。' : '填一个存在的文件夹，保存后这里会列出文件名。')
+            : h(
+                'div',
+                { style: { display: 'flex', flexWrap: 'wrap', gap: 6, maxHeight: 220, overflow: 'auto' } },
+                names.map((name) => h('span', { key: name, style: S.badge() }, name)),
+              ),
+          sticker.truncated
+            ? h('p', { style: S.hint }, `这里只显示前 ${names.length} 张；优先用提示词里列出的那些。`)
+            : null,
+          h(
+            'p',
+            { style: S.hint },
+            '文件名就是模型看到的标签，建议用「开心」「委屈」「晚安」这类直观命名。本版只支持本地文件夹，暂不联网获取表情包。',
           ),
         ),
       )
@@ -984,6 +1079,7 @@ window.__ModuleLoader__.load({
           { id: 'cards', label: '人设卡' },
           { id: 'state', label: '状态与记忆' },
           { id: 'reply', label: '回复' },
+          { id: 'sticker', label: '表情包' },
           { id: 'voice', label: '语音' },
           { id: 'analysis', label: '空闲分析' },
         ],
@@ -1007,6 +1103,7 @@ window.__ModuleLoader__.load({
         tab === 'cards' ? h(CardsTab, { view, run, busy }) : null,
         tab === 'state' ? h(StateTab, { view, run, busy }) : null,
         tab === 'reply' ? h(ReplyTab, { view, run, busy }) : null,
+        tab === 'sticker' ? h(StickerTab, { view, run, busy }) : null,
         tab === 'voice' ? h(VoiceTab, { view, run, busy }) : null,
         tab === 'analysis' ? h(AnalysisTab, { view, run, busy }) : null,
         h('p', { style: S.mono }, `数据目录：${view.dataDir}`),

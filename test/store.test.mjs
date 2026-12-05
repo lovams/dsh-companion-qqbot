@@ -22,8 +22,21 @@ test('默认 store 结构完整且可被规范化', () => {
   assert.equal(store.ui.voice.enabled, false)
   assert.equal(store.ui.voice.mode, 'default')
   assert.equal(store.ui.reply.silenceEnabled, true, '沉默开关默认勾选')
+  assert.deepEqual(store.ui.sticker, { enabled: false, dir: '' }, '表情包默认关闭、没有目录')
   assert.deepEqual(store.cards, [])
   assert.equal(store.ui.activeCardId, null)
+})
+
+test('表情包设置：缺省关闭，非布尔值回落；目录只做 trim', () => {
+  assert.deepEqual(normalizeStore({ ui: {} }).ui.sticker, { enabled: false, dir: '' })
+  assert.deepEqual(normalizeStore({ ui: { sticker: { enabled: 'yes', dir: '  D:/x  ' } } }).ui.sticker, {
+    enabled: false,
+    dir: 'D:/x',
+  })
+  assert.deepEqual(normalizeStore({ ui: { sticker: { enabled: true, dir: 'D:/x' } } }).ui.sticker, {
+    enabled: true,
+    dir: 'D:/x',
+  })
 })
 
 test('沉默开关：缺省即勾选，写 false 后不会被改回', () => {
@@ -90,10 +103,19 @@ test('非法值被规范化（手改文件不会崩）', () => {
   assert.equal(normalized.ui.voice.mode, 'default')
   assert.equal(normalized.ui.voice.toneDefault, 'chat', '缺失的语气默认值要补上')
   assert.equal(normalizeStore({ ui: { voice: { toneDefault: 'nope' } } }).ui.voice.toneDefault, 'chat')
-  assert.equal(normalized.states.c1.affection, 3)
-  assert.equal(normalized.states.c1.emotion, 1)
+  assert.equal(normalized.states.c1.affection, 5, '好感上限已扩到 5')
+  assert.equal(normalized.states.c1.emotion, 0, '情绪下限已扩到 0')
   assert.equal(normalized.states.c1.broken, true)
   assert.equal(normalized.memories.c1.length, 1)
+})
+
+test('档位文案：老数据只有 5 档时保留，缺的 4/5 在读取时回落默认', () => {
+  const normalized = normalizeStore({
+    states: { default: { affection: 4, tiers: { '-1': 'a', 0: 'b', 1: 'c', 2: 'd', 3: 'e' } } },
+  })
+  assert.equal(normalized.states.default.affection, 4)
+  assert.deepEqual(Object.keys(normalized.states.default.tiers).sort(), ['-1', '0', '1', '2', '3'])
+  assert.equal(normalizeStore({ states: { default: { tiers: {} } } }).states.default.tiers, null)
 })
 
 test('人设卡超过 5 张时截断', () => {

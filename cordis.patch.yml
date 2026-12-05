@@ -5,10 +5,10 @@
 #   2. preset-companion          「伴侣模式」agent 预设：聊天向工具子集 + 伴侣提示词片段 + 语音工具。
 #
 # 预设只挂聊天人设用得上的工具：终端、文件读写、文件检索、定时提醒、网页搜索/抓取、
-# 文件展示（非 QQ 会话的语音交付兜底），以及本插件的 companion_speak。子 agent、workflow、
-# 计划模式、goal、后台任务、todo、Office、插件管理、技能系统等工程向工具都不挂 ——
-# 它们对 QQ 聊天没有意义，却会占用每次请求的工具定义提示词（实测约 1.8 万字符，
-# 见 README「工具集」）。
+# 文件展示（非 QQ 会话的语音交付兜底），以及本插件的 companion_speak / companion_sticker。
+# 子 agent、workflow、计划模式、goal、后台任务、todo、Office、插件管理、技能系统等工程向
+# 工具都不挂 —— 它们对 QQ 聊天没有意义，却会占用每次请求的工具定义提示词（实测约 1.8 万
+# 字符，见 README「工具集」）。
 #
 # 注意：**故意不挂 `@deepseek-ai/dsh-time-context`**（0.2.2 起）。
 # 它默认 10 分钟才注入一次，一个会话通常只有第一轮拿到时间；读数还是英文三行、
@@ -25,7 +25,7 @@
       config:
         id: companion
         name: 伴侣模式
-        description: 带人设卡、好感度、关系破裂、每日情绪与长期记忆的伴侣预设；只挂聊天用得上的工具。
+        description: 带人设卡、好感度、关系破裂、每日情绪、长期记忆与本地表情包的伴侣预设；只挂聊天用得上的工具。
         order: 2
         plugins:
           - id: persona

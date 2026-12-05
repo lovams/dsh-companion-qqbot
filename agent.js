@@ -1,15 +1,18 @@
 /**
  * 伴侣模式 · 预设内插件（`dsh-companion-qqbot/agent`）。
  *
- * 只做三件事，并且都限制在本 agent 作用域内，不影响其它会话：
- *   1. 注册动态系统提示词片段（固定条目 → 人设 → 状态 → 记忆 → 规则）
+ * 只做四件事，并且都限制在本 agent 作用域内，不影响其它会话：
+ *   1. 注册动态系统提示词片段（固定条目 → 人设 → 状态 → 记忆 → 表情包 → 规则）
  *   2. 给每条入站用户消息末尾打一分钟级时间戳（`agent/pre-step`）
  *   3. 注册 `companion_speak` 语音工具（仅语音总开关打开时对模型可见）
+ *   4. 注册 `companion_sticker` 表情包工具（仅开启且填了文件夹时可见）
  */
+import fs from 'node:fs'
 import path from 'node:path'
 
 import { createStore, resolveDataDir } from './lib/store.js'
 import { buildPromptText, SECTION_NAME, SECTION_ORDER } from './lib/prompt.js'
+import { findSticker, prepareStickerFile, scanStickerDir, STICKER_TOOL_NAME, stickerNextAction } from './lib/sticker.js'
 import { stampMessage } from './lib/timestamp.js'
 import { toneIds } from './lib/tones.js'
 import { createTtsEngine, keyChain } from './lib/tts.js'
@@ -196,6 +199,99 @@ export function apply(ctx, config = {}) {
         },
       }),
     'companion-mode: speak tool',
+  )
+
+  // ── 表情包工具 ────────────────────────────────────────────────────────────
+  //
+  // 和语音一样只准备文件、不嵌套调用发送工具：qqbot 的发送目标是在模型自己
+  // 那一轮的工具调用里反查的，插件嵌套调用会「看起来成功、实际发不出去」。
+  // 表情包文件夹可能不在 QQ 发送白名单里，所以先复制进 media 根再说。
+  const stickerTool = {
+    name: STICKER_TOOL_NAME,
+    description:
+      `从用户设置的表情包文件夹里挑一张图片，复制到可发送的位置并返回 file_path。**它不负责发送**：拿到路径后必须再调用 ${QQ_SEND_TOOL}（QQ 会话）或 present。\`name\` 优先用系统提示词「表情包」列表里的文件名（扩展名可省略）。只在情绪明显、想用图片回应时使用；一轮对话最多一张。`,
+    parameters: {
+      type: 'object',
+      properties: {
+        name: {
+          type: 'string',
+          description: '表情包文件名，来自系统提示词「表情包」列表；扩展名可省略。',
+        },
+      },
+      required: ['name'],
+      additionalProperties: false,
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: true,
+        properties: {
+          ok: { type: 'boolean' },
+          file_path: { type: 'string' },
+          name: { type: 'string' },
+          bytes: { type: 'integer' },
+          channel: { type: 'string' },
+          next_action: { type: 'string' },
+        },
+        required: ['ok', 'file_path', 'name', 'bytes', 'next_action'],
+      },
+      render: (_args, value) => [
+        {
+          type: 'text',
+          text: `表情包已准备好：${value?.name ?? ''} → ${value?.file_path ?? '(未知路径)'}。${
+            value?.next_action ?? `请调用 ${QQ_SEND_TOOL} 发送这个文件。`
+          }`,
+        },
+      ],
+    },
+    async execute(args) {
+      const snapshot = store.read()
+      const sticker = snapshot.ui.sticker
+      if (!sticker.enabled) throw new Error('表情包功能未开启，请先在「伴侣模式 → 表情包」里打开并填写文件夹')
+      if (!sticker.dir) throw new Error('还没有设置表情包文件夹，请先在「伴侣模式 → 表情包」里填写目录')
+      const listing = scanStickerDir(sticker.dir)
+      if (!listing.ok) throw new Error(`表情包文件夹不可用：${listing.error ?? '未知原因'}`)
+      if (listing.names.length === 0) throw new Error('表情包文件夹里没有支持格式的图片')
+      const matched = findSticker(args?.name, listing.names)
+      if (!matched) {
+        throw new Error(
+          `没有找到这张表情包：${String(args?.name ?? '')}。可用：${listing.names.slice(0, 20).join('、')}`,
+        )
+      }
+      const source = path.join(sticker.dir, matched)
+      const outbound = resolveOutboundDir({ dataDir: dir, home: config.home })
+      // 没有 QQ 插件时落到数据目录，别把表情包塞进 audio/ 里。
+      const root = outbound.channel === 'qqbot' ? outbound.dir : dir
+      const prepared = prepareStickerFile({ source, name: matched, root })
+      let bytes = 0
+      try {
+        bytes = fs.statSync(prepared.file).size
+      } catch {}
+      return {
+        ok: true,
+        file_path: prepared.file,
+        name: matched,
+        bytes,
+        channel: outbound.channel,
+        next_action: stickerNextAction(outbound.channel, prepared.file),
+      }
+    },
+    presentCall: (args) => ({ card: 'generic', title: '准备表情包', kind: 'other', rawInput: args }),
+  }
+
+  ctx.effect(
+    () =>
+      ctx.tools.register(stickerTool, {
+        when: () => {
+          try {
+            const sticker = store.read()?.ui?.sticker
+            return sticker?.enabled === true && Boolean(sticker.dir)
+          } catch {
+            return false
+          }
+        },
+      }),
+    'companion-mode: sticker tool',
   )
 
   logger?.info?.(`companion-mode: 预设插件已挂载（数据目录 ${dir}）`)

@@ -18,6 +18,7 @@ build/
 store.json
 store.corrupt-*.json
 audio/
+stickers/
 
 # 本机开发记录（含本机路径），不随公开仓库发布
 STATE.md

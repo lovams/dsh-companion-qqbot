@@ -17,15 +17,53 @@ import { localDayKey } from '../lib/util.js'
 
 const fixedRandom = (value) => () => value
 
-test('好感度：初始为 0，边界夹在 -1..3', () => {
+test('好感度：初始为 0，普通对话到 3 封顶', () => {
   const state = initialState(1_700_000_000_000, fixedRandom(0.5))
   assert.equal(state.affection, 0)
   let current = state
   for (let i = 0; i < 5; i += 1) current = applyAffectionDelta(current, 1, i).state
-  assert.equal(current.affection, 3)
-  const atMax = applyAffectionDelta(current, 1, 9)
+  assert.equal(current.affection, 3, '没有明牌关系时最多到 3')
+  const capped = applyAffectionDelta(current, 1, 9)
+  assert.equal(capped.changed, false)
+  assert.equal(capped.note, 'tier-cap')
+  assert.equal(capped.state.affection, 3)
+  // 手动操作不受对话上限约束：3 → 4 → 5。
+  const manual4 = applyAffectionDelta(current, 1, 10, { manual: true })
+  assert.equal(manual4.state.affection, 4)
+  assert.equal(manual4.note, 'affection-up-manual')
+  const manual5 = applyAffectionDelta(manual4.state, 1, 11, { manual: true })
+  assert.equal(manual5.state.affection, 5)
+  const atMax = applyAffectionDelta(manual5.state, 1, 12, { manual: true })
   assert.equal(atMax.changed, false)
   assert.equal(atMax.note, 'at-max')
+})
+
+test('好感度：只有明牌表白/确认关系才放行 4 档，热恋才放行 5 档', () => {
+  const at3 = { ...initialState(0, fixedRandom(0.5)), affection: 3 }
+  // 普通对话 +1：不越过 3。
+  assert.equal(applyAffectionDelta(at3, 1, 1, { relationship: 'none' }).note, 'tier-cap')
+  // 表白/确认关系：直接进入 4（相恋），哪怕当前不是 3。
+  const confessed = applyAffectionDelta({ ...at3, affection: 1 }, 1, 2, { relationship: 'confessed' })
+  assert.equal(confessed.state.affection, 4)
+  assert.equal(confessed.note, 'tier-confessed')
+  // 4 档的普通正向对话不再往上走。
+  const hold = applyAffectionDelta({ ...at3, affection: 4 }, 1, 3, { relationship: 'confessed' })
+  assert.equal(hold.state.affection, 4)
+  assert.equal(hold.note, 'tier-cap')
+  // 热恋表达：进入 5。
+  const passionate = applyAffectionDelta({ ...at3, affection: 4 }, 1, 4, { relationship: 'passionate' })
+  assert.equal(passionate.state.affection, 5)
+  assert.equal(passionate.note, 'tier-passionate')
+  // 3 档收到热恋表达也是一次一步：先到 4，不能直接跳 5。
+  const passionateFrom3 = applyAffectionDelta({ ...at3, affection: 3 }, 1, 7, { relationship: 'passionate' })
+  assert.equal(passionateFrom3.state.affection, 4)
+  assert.equal(passionateFrom3.note, 'tier-confessed')
+  // 负向变化不受门控影响。
+  assert.equal(applyAffectionDelta({ ...at3, affection: 5 }, -1, 5).state.affection, 4)
+  // 还在疏远（-1、未破裂）时，表白也先按普通回暖处理，不直接跳到相恋。
+  const coldConfession = applyAffectionDelta({ ...at3, affection: -1 }, 1, 6, { relationship: 'confessed' })
+  assert.equal(coldConfession.state.affection, 0)
+  assert.equal(coldConfession.note, 'affection-up')
 })
 
 test('好感度：降到 -1 再 -1 才进入破裂', () => {
@@ -72,7 +110,7 @@ test('手动解除破裂：好感保持 -1', () => {
   assert.equal(again.changed, false)
 })
 
-test('情绪：三值采样与夹取', () => {
+test('情绪：随机只在 1..3，范围夹在 0..3', () => {
   for (const [random, expected] of [
     [0, 1],
     [0.34, 2],
@@ -84,13 +122,19 @@ test('情绪：三值采样与夹取', () => {
   assert.equal(applyEmotionDelta(state, 1, 1).state.emotion, 3)
   state = applyEmotionDelta(state, -1, 2).state
   assert.equal(state.emotion, 2)
+  state = applyEmotionDelta(state, -1, 3).state
+  state = applyEmotionDelta(state, -1, 4).state
+  assert.equal(state.emotion, 0, '情绪可以降到 0（疲惫/悲伤）')
+  assert.equal(applyEmotionDelta(state, -1, 5).changed, false)
+  assert.equal(applyEmotionDelta(state, -1, 5).state.emotion, 0)
 })
 
-test('每日情绪：同一天不重掷，跨天重掷一次', () => {
+test('每日情绪：同一天不重掷，跨天重掷一次（仍是 1..3）', () => {
   const day1 = new Date(2026, 10, 28, 9, 0, 0).getTime()
   const day1Later = new Date(2026, 10, 28, 23, 59, 0).getTime()
   const day2 = new Date(2026, 10, 29, 0, 1, 0).getTime()
-  const state = { ...initialState(day1, fixedRandom(0)), dayKey: localDayKey(day1), emotion: 1 }
+  const state = { ...initialState(day1, fixedRandom(0)), dayKey: localDayKey(day1), emotion: 0 }
+  // 当天已经是 0 也不重掷，避免把「疲惫」意外洗掉。
   assert.equal(ensureDailyEmotion(state, day1Later, fixedRandom(0.99)).rerolled, false)
   const next = ensureDailyEmotion(state, day2, fixedRandom(0.99))
   assert.equal(next.rerolled, true)
@@ -100,9 +144,9 @@ test('每日情绪：同一天不重掷，跨天重掷一次', () => {
   assert.equal(ensureDailyEmotion(next.state, day2 + 1000, fixedRandom(0)).rerolled, false)
 })
 
-test('档位文案：设置与恢复默认', () => {
+test('档位文案：七档设置与恢复默认', () => {
   const state = initialState(0, fixedRandom(0.5))
-  const custom = { '-1': 'a', 0: 'b', 1: 'c', 2: 'd', 3: 'e' }
+  const custom = { '-1': 'a', 0: 'b', 1: 'c', 2: 'd', 3: 'e', 4: 'f', 5: 'g' }
   const withTiers = setTierTexts(state, custom, 1)
   assert.deepEqual(withTiers.tiers, custom)
   assert.deepEqual(resetTierTexts(withTiers, 2).tiers, null)
@@ -110,11 +154,16 @@ test('档位文案：设置与恢复默认', () => {
     ...DEFAULT_TIER_TEXTS,
     '-1': 'x',
   })
+  // 老数据只有 5 档：缺的 4/5 回落到默认，不整块作废。
+  assert.deepEqual(setTierTexts(state, { '-1': 'x', 0: 'y', 1: 'z', 2: 'w', 3: 'v' }, 4).tiers[4], DEFAULT_TIER_TEXTS[4])
 })
 
-test('状态块：正常时不出现「已破裂」，破裂时出现', () => {
+test('状态块：正常时不出现「已破裂」，破裂时出现；新档位标签可见', () => {
   const normal = stateLines({ ...initialState(0, fixedRandom(0.5)), broken: false })
   assert.equal(normal.some((line) => line.includes('已破裂')), false)
   const broken = stateLines({ ...initialState(0, fixedRandom(0.5)), affection: -1, broken: true })
   assert.equal(broken.some((line) => line === '关系：已破裂'), true)
+  const couple = stateLines({ ...initialState(0, fixedRandom(0.5)), affection: 4, emotion: 0 })
+  assert.ok(couple[0].includes('4（相恋）'))
+  assert.ok(couple[1].includes('0（疲惫）'))
 })

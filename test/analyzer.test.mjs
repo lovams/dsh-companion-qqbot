@@ -114,13 +114,17 @@ test('数角色：只认行首的拼接约定', () => {
   assert.deepEqual(countTranscriptRoles(''), { user: 0, assistant: 0 })
 })
 
-test('JSON 契约：严格校验范围与类型', () => {
+test('JSON 契约：严格校验范围与类型；relationship 缺省/非法都按 none', () => {
   assert.deepEqual(parseAnalysis('{"affectionDelta":1,"emotionDelta":-1,"memories":["a"],"reason":"r"}')?.affectionDelta, 1)
   assert.equal(parseAnalysis('{"affectionDelta":2,"emotionDelta":0,"memories":[],"reason":""}'), undefined)
   assert.equal(parseAnalysis('{"affectionDelta":0,"emotionDelta":0}')?.memories.length, 0)
   assert.equal(parseAnalysis('not json'), undefined)
   assert.equal(parseAnalysis('```json\n{"affectionDelta":0,"emotionDelta":1,"memories":[],"reason":""}\n```')?.emotionDelta, 1)
   assert.equal(parseAnalysis('{"affectionDelta":0,"emotionDelta":0,"memories":"x"}'), undefined)
+  assert.equal(parseAnalysis('{"affectionDelta":0,"emotionDelta":0}')?.relationship, 'none')
+  assert.equal(parseAnalysis('{"affectionDelta":0,"emotionDelta":0,"relationship":"confessed"}')?.relationship, 'confessed')
+  assert.equal(parseAnalysis('{"affectionDelta":0,"emotionDelta":0,"relationship":"passionate"}')?.relationship, 'passionate')
+  assert.equal(parseAnalysis('{"affectionDelta":0,"emotionDelta":0,"relationship":"乱写"}')?.relationship, 'none')
   const many = parseAnalysis(
     JSON.stringify({ affectionDelta: 0, emotionDelta: 0, memories: Array.from({ length: 9 }, (_, i) => `m${i}`), reason: '' }),
   )
@@ -367,4 +371,46 @@ test('分析消息：卡片正文缺失时写「无」，记忆按注入预算�
   assert.ok(text.includes('无'))
   assert.ok(text.includes('记忆29'), '应包含最新记忆')
   assert.equal(text.includes('记忆0\n'), false)
+})
+
+test('分析提示词：默认极慢、人设例外、明牌 relationship 契约', async () => {
+  const ctx = setup()
+  await ctx.store.mutate((snapshot) => {
+    snapshot.sessions.s1 = { ...dueRecord(), cursor: 0, pendingSeq: 12, userCount: 1, assistantCount: 1, lastMessageAt: ctx.now }
+    return snapshot
+  })
+  await ctx.analyzer.analyzeSession(dueRecord())
+  const prompt = ctx.stream.calls[0].system
+  assert.ok(prompt.includes('relationship'), '契约里要有明牌字段')
+  assert.ok(prompt.includes('默认输出 0'), '默认不涨好感')
+  assert.ok(prompt.includes('不慢热') && prompt.includes('一见钟情'), '人设例外要写清楚')
+  assert.ok(prompt.includes('大多数对话都不应该加分') || prompt.includes('绝大多数对话'), '要明确收紧')
+  assert.ok(prompt.includes('0 = 疲惫/悲伤'))
+})
+
+test('好感封顶：普通正向对话到 3 不再上涨，明牌表白才进入 4；热恋进 5', async () => {
+  const run = async (affection, payload) => {
+    const ctx = setup({ responder: () => JSON.stringify({ ...payload, memories: [], reason: 'r' }) })
+    await ctx.store.mutate((snapshot) => {
+      snapshot.states.default = { ...initialState(0, () => 0.5), affection, emotion: 2, dayKey: '2026-11-28' }
+      snapshot.sessions.s1 = { ...dueRecord(), cursor: 0, pendingSeq: 12, userCount: 1, assistantCount: 1, lastMessageAt: ctx.now }
+      return snapshot
+    })
+    await ctx.analyzer.analyzeSession(dueRecord())
+    return { state: ctx.store.read().states.default, log: ctx.store.read().logs.default.at(-1) }
+  }
+
+  const capped = await run(3, { affectionDelta: 1, emotionDelta: 0 })
+  assert.equal(capped.state.affection, 3, '没有明牌不许越过 3')
+  assert.equal(capped.log.relationship, 'none')
+
+  const confessed = await run(3, { affectionDelta: 1, emotionDelta: 0, relationship: 'confessed' })
+  assert.equal(confessed.state.affection, 4, '表白/确认关系进入 4（相恋）')
+  assert.equal(confessed.log.relationship, 'confessed')
+
+  const passionate = await run(4, { affectionDelta: 1, emotionDelta: 0, relationship: 'passionate' })
+  assert.equal(passionate.state.affection, 5, '明确热恋进入 5（热恋）')
+
+  const hold = await run(4, { affectionDelta: 1, emotionDelta: 0, relationship: 'confessed' })
+  assert.equal(hold.state.affection, 4, '确认关系后普通对话不再自动叠到 5')
 })

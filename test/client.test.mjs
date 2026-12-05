@@ -150,7 +150,7 @@ test('客户端模块：apply 在 settings.section 注册伴侣模式页', () =>
   assert.equal(typeof registered[0].component, 'function')
 })
 
-test('客户端模块：五个标签页用真实数据渲染不抛异常', async () => {
+test('客户端模块：六个标签页用真实数据渲染不抛异常', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-client-'))
   const store = createStore({ dir })
   const credentials = {
@@ -180,7 +180,7 @@ test('客户端模块：五个标签页用真实数据渲染不抛异常', async
   })
   const view = (await bridge.buildState()).value
 
-  for (const tab of ['cards', 'state', 'reply', 'voice', 'analysis']) {
+  for (const tab of ['cards', 'state', 'reply', 'sticker', 'voice', 'analysis']) {
     const { tree } = renderTab(view, tab)
     assert.equal(tree?.type, 'div')
     const rendered = JSON.stringify(tree, (key, value) => (typeof value === 'function' ? `[fn:${key}]` : value))
@@ -273,4 +273,26 @@ test('语音页：音色名称提示与厂商示例来自后端脚本定义', as
   const rendered = JSON.stringify(tree, (key, value) => (typeof value === 'function' ? `[fn:${key}]` : value))
   assert.ok(rendered.includes('音色名称请参考对应厂商官方文档填写'), '固定提示语不能改')
   assert.ok(rendered.includes('mimo_default'), '音色示例应来自脚本定义')
+})
+
+test('表情包页：开关、目录、图片列表与「不联网」提示都在', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-sticker-client-'))
+  const store = createStore({ dir })
+  const credentials = { describe: async () => ({ configured: false }), set: async () => {}, unset: async () => {} }
+  const bridge = createBridge({ store, dir, credentials })
+  const stickerDir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-sticker-files-'))
+  fs.writeFileSync(path.join(stickerDir, '开心.png'), 'x')
+  await store.mutate((snapshot) => {
+    snapshot.ui.sticker = { enabled: true, dir: stickerDir }
+    return snapshot
+  })
+  const view = (await bridge.buildState()).value
+  const { tree } = renderTab(view, 'sticker')
+  const nodes = flatten(tree)
+  const rendered = JSON.stringify(nodes, (key, value) => (typeof value === 'function' ? `[fn:${key}]` : value))
+  assert.ok(rendered.includes('启用表情包'))
+  assert.ok(rendered.includes('开心.png'), '要列出图片文件名')
+  assert.ok(rendered.includes('可读取：1 张'))
+  assert.ok(rendered.includes('联网获取：未开启'), '本版要如实说明不联网')
+  assert.equal(rendered.includes('undefined'), false)
 })

@@ -64,6 +64,13 @@ function preStep(listeners) {
 
 const STAMP_RE = /\n\[发送时间 \d{4}-\d{2}-\d{2} \d{2}:\d{2} 周[一二三四五六日]\]$/
 
+/** 找出注册好的工具（按名字），找不到就让测试失败。 */
+function toolOf(tools, name) {
+  const entry = tools.find((item) => item.definition.name === name)
+  assert.ok(entry, `没有注册工具 ${name}`)
+  return entry
+}
+
 test('预设插件：导出形态', () => {
   assert.equal(name, 'companion-prompt')
   assert.deepEqual(inject, ['systemPrompt', 'tools'])
@@ -100,29 +107,38 @@ test('预设插件：片段每次求值都读最新存储（不缓存）', async
   assert.ok(after.startsWith(FIXED_ITEM), '固定条目永远在最前')
 })
 
-test('预设插件：语音工具按总开关决定可见性', async () => {
+test('预设插件：语音与表情包两个工具，可见性跟着各自开关', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-agent-'))
   const { tools } = mount(dir)
-  assert.equal(tools.length, 1)
-  const { definition, options } = tools[0]
-  assert.equal(definition.name, 'companion_speak')
-  assert.equal(typeof definition.execute, 'function')
-  assert.equal(typeof definition.output.render, 'function')
-  assert.ok(definition.parameters.properties.text)
-  assert.equal(options.when({}), false, '总开关默认关闭时工具不可见')
+  assert.equal(tools.length, 2)
+  const voiceTool = toolOf(tools, 'companion_speak')
+  const stickerTool = toolOf(tools, 'companion_sticker')
+  assert.equal(typeof voiceTool.definition.execute, 'function')
+  assert.equal(typeof voiceTool.definition.output.render, 'function')
+  assert.ok(voiceTool.definition.parameters.properties.text)
+  assert.equal(voiceTool.options.when({}), false, '语音总开关默认关闭时工具不可见')
+  assert.equal(stickerTool.options.when({}), false, '表情包默认关闭时工具不可见')
 
   const store = createStore({ dir })
   await store.mutate((snapshot) => {
     snapshot.ui.voice.enabled = true
     return snapshot
   })
-  assert.equal(options.when({}), true)
+  assert.equal(voiceTool.options.when({}), true)
+  assert.equal(stickerTool.options.when({}), false, '只开语音不能顺带露出表情包工具')
+
+  const stickerDir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-agent-stickers-'))
+  await store.mutate((snapshot) => {
+    snapshot.ui.sticker = { enabled: true, dir: stickerDir }
+    return snapshot
+  })
+  assert.equal(stickerTool.options.when({}), true)
 })
 
 test('预设插件：语音关闭时直接调用工具会报错而不是静默', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-agent-'))
   const { tools } = mount(dir)
-  const { definition } = tools[0]
+  const { definition } = toolOf(tools, 'companion_speak')
   await assert.rejects(() => definition.execute({ text: '你好' }, { signal: new AbortController().signal }), /语音功能未开启/)
 })
 
@@ -134,7 +150,7 @@ test('预设插件：语音开启但没配 key 时报缺 key', async () => {
     return snapshot
   })
   const { tools } = mount(dir)
-  const { definition } = tools[0]
+  const { definition } = toolOf(tools, 'companion_speak')
   await assert.rejects(
     () => definition.execute({ text: '你好' }, { signal: new AbortController().signal }),
     /API-KEY/,
@@ -161,7 +177,7 @@ test('语音工具：只落盘不发送，把 file_path 与「自己调发送工
   globalThis.fetch = async () => new Response(Buffer.from([1, 2, 3]), { status: 200, headers: { 'content-type': 'audio/mpeg' } })
   try {
     const { tools, executed } = mount(dir)
-    const { definition } = tools[0]
+    const { definition } = toolOf(tools, 'companion_speak')
     const value = await definition.execute({ text: '你好' }, { signal: new AbortController().signal })
     assert.equal(value.ok, true)
     assert.ok(value.file_path, '必须返回本地路径')
@@ -176,6 +192,83 @@ test('语音工具：只落盘不发送，把 file_path 与「自己调发送工
   } finally {
     globalThis.fetch = originalFetch
   }
+})
+
+// ── 表情包工具 ──────────────────────────────────────────────────────────────
+
+test('表情包工具：只准备文件并复制进可发送目录，发送交给模型', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-agent-'))
+  const stickerDir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-agent-stickers-'))
+  fs.writeFileSync(path.join(stickerDir, '开心.png'), 'PNG')
+  fs.mkdirSync(path.join(stickerDir, '晚间'))
+  fs.writeFileSync(path.join(stickerDir, '晚间', '晚安.gif'), 'GIF')
+  fs.writeFileSync(path.join(stickerDir, '说明.txt'), 'ignore')
+
+  const store = createStore({ dir })
+  await store.mutate((snapshot) => {
+    snapshot.ui.sticker = { enabled: true, dir: stickerDir }
+    return snapshot
+  })
+  const { tools, executed } = mount(dir)
+  const { definition } = toolOf(tools, 'companion_sticker')
+
+  const value = await definition.execute({ name: '开心' }, { signal: new AbortController().signal })
+  assert.equal(value.ok, true)
+  assert.equal(value.name, '开心.png')
+  assert.equal(fs.existsSync(value.file_path), true, '返回的路径必须真的存在')
+  assert.ok(value.file_path.includes(`${path.sep}stickers${path.sep}`), '要复制进 stickers 子目录')
+  assert.ok(value.file_path.startsWith(dir), '没有 QQ 插件时落在数据目录')
+  assert.ok(value.next_action.includes('qqbot_send_file') || value.next_action.includes('present'))
+  assert.equal(executed.length, 0, '插件不得自己嵌套调用发送工具')
+
+  // 扩展名可省、子目录里的文件也能按文件名找到。
+  const nested = await definition.execute({ name: '晚安' }, { signal: new AbortController().signal })
+  assert.equal(nested.name, '晚间/晚安.gif')
+  assert.equal(fs.existsSync(nested.file_path), true)
+
+  await assert.rejects(() => definition.execute({ name: '不存在' }, {}), /没有找到这张表情包/)
+  const rendered = definition.output.render({}, value)[0].text
+  assert.ok(rendered.includes(value.file_path))
+  assert.ok(rendered.includes('qqbot_send_file') || rendered.includes('present'))
+})
+
+test('表情包工具：有 QQ 插件时复制到 media 白名单根', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-agent-'))
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-home-'))
+  fs.mkdirSync(path.join(home, '.dsh-qqbot'))
+  const stickerDir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-agent-stickers-'))
+  fs.writeFileSync(path.join(stickerDir, '开心.png'), 'PNG')
+
+  const store = createStore({ dir })
+  await store.mutate((snapshot) => {
+    snapshot.ui.sticker = { enabled: true, dir: stickerDir }
+    return snapshot
+  })
+  const { tools } = mount(dir, { home })
+  const { definition } = toolOf(tools, 'companion_sticker')
+  const value = await definition.execute({ name: '开心.png' }, {})
+  assert.equal(value.channel, 'qqbot')
+  assert.ok(
+    value.file_path.startsWith(path.join(home, '.dsh-qqbot', 'media', 'stickers')),
+    `白名单内路径错误：${value.file_path}`,
+  )
+  assert.equal(fs.existsSync(value.file_path), true)
+  assert.ok(value.next_action.includes('qqbot_send_file'))
+})
+
+test('表情包工具：开关关掉或目录不可读时明确报错', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-agent-'))
+  const { tools } = mount(dir)
+  const { definition } = toolOf(tools, 'companion_sticker')
+  await assert.rejects(() => definition.execute({ name: '开心' }, {}), /表情包功能未开启/)
+
+  const missing = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-agent-missing-'))
+  const store = createStore({ dir })
+  await store.mutate((snapshot) => {
+    snapshot.ui.sticker = { enabled: true, dir: path.join(missing, 'nope') }
+    return snapshot
+  })
+  await assert.rejects(() => definition.execute({ name: '开心' }, {}), /文件夹不可用/)
 })
 
 // ── 消息时间戳（agent/pre-step） ────────────────────────────────────────────
