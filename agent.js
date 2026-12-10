@@ -4,8 +4,8 @@
  * 只做四件事，并且都限制在本 agent 作用域内，不影响其它会话：
  *   1. 注册动态系统提示词片段（固定条目 → 人设 → 状态 → 记忆 → 表情包 → 规则）
  *   2. 给每条入站用户消息末尾打一分钟级时间戳（`agent/pre-step`）
- *   3. 注册 `companion_speak` 语音工具（仅语音总开关打开时对模型可见）
- *   4. 注册 `companion_sticker` 表情包工具（仅开启且填了文件夹时可见）
+ *   3. 按开关注册/注销 `companion_speak` 语音工具（0.2.3 起没有 `{ when }`）
+ *   4. 按开关注册/注销 `companion_sticker` 表情包工具（开启且填了文件夹时可见）
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -20,8 +20,11 @@ import { nextActionText, ensureDeliverable, QQ_SEND_TOOL, resolveOutboundDir, qq
 
 export const name = 'companion-prompt'
 
-/** 需要 systemPrompt 注册片段，需要 tools 注册语音工具。 */
-export const inject = ['systemPrompt', 'tools']
+/** 需要 systemPrompt 注册片段，需要 tools 注册语音/表情包工具，`timer` 用于条件工具同步。 */
+export const inject = ['systemPrompt', 'tools', 'timer']
+
+/** 开关变化到工具注册/注销之间允许的最大延迟（毫秒）。 */
+const TOOL_SYNC_MS = 1000
 
 export function apply(ctx, config = {}) {
   const dir = resolveDataDir(config)
@@ -92,6 +95,8 @@ export function apply(ctx, config = {}) {
   ctx.effect(
     () =>
       ctx.on('agent/pre-step', async (_payload, next) => {
+        // 兜底：正常情况下 1 秒轮询已完成同步；开关刚变化时这里补一次。
+        syncTools()
         const decision = await next()
         if (decision.kind !== 'enter') return decision
         if (config.timeStamp === false) return decision
@@ -187,20 +192,6 @@ export function apply(ctx, config = {}) {
     presentCall: (args) => ({ card: 'generic', title: '合成语音', kind: 'other', rawInput: args }),
   }
 
-  ctx.effect(
-    () =>
-      ctx.tools.register(speakTool, {
-        when: () => {
-          try {
-            return store.read()?.ui?.voice?.enabled === true
-          } catch {
-            return false
-          }
-        },
-      }),
-    'companion-mode: speak tool',
-  )
-
   // ── 表情包工具 ────────────────────────────────────────────────────────────
   //
   // 和语音一样只准备文件、不嵌套调用发送工具：qqbot 的发送目标是在模型自己
@@ -279,20 +270,61 @@ export function apply(ctx, config = {}) {
     presentCall: (args) => ({ card: 'generic', title: '准备表情包', kind: 'other', rawInput: args }),
   }
 
-  ctx.effect(
-    () =>
-      ctx.tools.register(stickerTool, {
-        when: () => {
-          try {
-            const sticker = store.read()?.ui?.sticker
-            return sticker?.enabled === true && Boolean(sticker.dir)
-          } catch {
-            return false
-          }
-        },
-      }),
-    'companion-mode: sticker tool',
-  )
+  // ── 条件工具：注册 / 注销 ─────────────────────────────────────────────────
+  //
+  // 0.2.3 起 `ctx.tools.register(tool)` 只有一个参数，旧的 `{ when }` 会被静默忽略。
+  // 这里自己对齐「期望状态」与「已注册状态」：开启时注册，关闭时调用 disposer。
+  const registrations = { speak: undefined, sticker: undefined }
+
+  const register = (tool) => {
+    try {
+      return ctx.tools.register(tool)
+    } catch (error) {
+      logger?.warn?.(`companion-mode: 注册工具 ${tool.name} 失败：${error?.message ?? error}`)
+      return undefined
+    }
+  }
+
+  const unregister = (key) => {
+    if (!registrations[key]) return
+    try {
+      registrations[key]()
+    } catch {}
+    registrations[key] = undefined
+  }
+
+  /** 让已注册的工具集合与当前设置一致；任何一步失败都不影响另一步。 */
+  const syncTools = () => {
+    let snapshot
+    try {
+      snapshot = store.read()
+    } catch {
+      return
+    }
+    const voiceOn = snapshot?.ui?.voice?.enabled === true
+    const sticker = snapshot?.ui?.sticker
+    const stickerOn = sticker?.enabled === true && Boolean(sticker.dir)
+
+    if (voiceOn && !registrations.speak) registrations.speak = register(speakTool)
+    else if (!voiceOn) unregister('speak')
+
+    if (stickerOn && !registrations.sticker) registrations.sticker = register(stickerTool)
+    else if (!stickerOn) unregister('sticker')
+  }
+
+  // 必须轮询而不是只在 pre-step 同步：`ToolStep.capture` 发生在 `agent/pre-step` 之前，
+  // 用户刚打开开关时，只靠 pre-step 会让下一步仍然看不到工具。
+  ctx.effect(() => {
+    syncTools()
+    const dispose = ctx.interval(syncTools, TOOL_SYNC_MS)
+    return () => {
+      try {
+        dispose?.()
+      } catch {}
+      unregister('speak')
+      unregister('sticker')
+    }
+  }, 'companion-mode: conditional tools')
 
   logger?.info?.(`companion-mode: 预设插件已挂载（数据目录 ${dir}）`)
 }

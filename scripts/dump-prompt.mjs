@@ -95,8 +95,15 @@ if (options.analysis) {
 
 if (options.tools) {
   // 用假 ctx 挂一次预设插件，把 ctx.tools.register 收到的定义截下来：
-  // 这样打印的是代码里的原文，不用在文档里手抄一份。
+  // 这样打印的是代码里的原文，不用在文档里手抄一份。两个开关默认关闭，
+  // 0.2.3 起工具改为「开关打开才注册」，所以先往临时 store 里写一份打开的设置。
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-dump-'))
+  const seed = createStore({ dir: tempDir })
+  await seed.mutate((state) => {
+    state.ui.voice.enabled = true
+    state.ui.sticker = { enabled: true, dir: tempDir }
+    return state
+  })
   const captured = []
   const noop = () => () => {}
   const ctx = {

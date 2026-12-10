@@ -191,7 +191,6 @@ export function apply(ctx, config = {}) {
       set: (ref, value) => getService('credentials')?.set?.(ref, value) ?? Promise.reject(new Error('凭据服务不可用')),
       unset: (ref) => getService('credentials')?.unset?.(ref) ?? Promise.resolve(),
     },
-    connection: () => getService('connection'),
   })
 
   // ── 会话采集 ───────────────────────────────────────────────────────────────

@@ -25,7 +25,7 @@ node scripts/dump-prompt.mjs --roll 0.5      # 指定本轮沉默骰子（默认
 | 注入点 | 何时进请求 | 注册位置 |
 | --- | --- | --- |
 | 系统提示词片段 `companion:preset`（order `10250`，关掉插值） | 该预设在的会话，**每次**模型请求 | [agent.js](../agent.js) `ctx.systemPrompt.section({ name: SECTION_NAME, order: SECTION_ORDER, interpolate: false, text: () => buildPromptText(...) })` |
-| 工具定义 `companion_speak` / `companion_sticker` | 工具可见时（见 §3） | [agent.js](../agent.js) `ctx.tools.register(def, { when })` |
+| 工具定义 `companion_speak` / `companion_sticker` | 对应开关打开、工具已注册时（见 §3） | [agent.js](../agent.js) `ctx.tools.register(def)`（0.2.3 起没有 `{ when }`，由 `syncTools()` 按开关注册/注销） |
 | 空闲分析请求（独立 system + user 消息） | 会话空闲触发，默认 20 分钟一次 | [lib/analyzer.js](../lib/analyzer.js) `buildAnalysisMessages()` + `ANALYSIS_SYSTEM_PROMPT` |
 
 ## 2. 系统提示词片段的分段（顺序固定）
@@ -46,12 +46,15 @@ node scripts/dump-prompt.mjs --roll 0.5      # 指定本轮沉默骰子（默认
 **什么时候不是插件加的**：宿主在片段之外还会注入它自己的系统提示词、工具列表、运行时上下文；
 本片段只是其中 order 10250 的一段（部署人设后缀 10200 之后）。
 
-## 3. 工具定义（只在可见时进请求）
+## 3. 工具定义（只在注册后进请求）
 
-| 工具 | 可见条件（`when`） | 参数 | 文案位置 |
+| 工具 | 注册条件（= 可见条件） | 参数 | 文案位置 |
 | --- | --- | --- | --- |
 | `companion_speak` | `store.ui.voice.enabled === true` | `text`（必填）、`tone`（enum = [lib/tones.js](../lib/tones.js) 的 14 个 id，含 `none`） | [agent.js](../agent.js) `speakTool` |
 | `companion_sticker` | `store.ui.sticker.enabled === true && Boolean(dir)` | `name`（必填，来自提示词里的文件名） | [agent.js](../agent.js) `stickerTool` |
+
+0.2.3 起工具注册只有一个参数；插件挂载时同步一次、此后每秒对齐一次开关状态，
+`agent/pre-step` 开头再兜底同步。关闭开关会调用 disposer 注销工具。
 
 两个工具的 description 都强调**只准备文件、不负责发送**：拿到 `file_path` 后必须由模型自己调
 `qqbot_send_file`（或非 QQ 会话用 `present`）。原因见 [STATE.md](../STATE.md) 第 2 节第 6 条。

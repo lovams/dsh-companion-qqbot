@@ -21,7 +21,7 @@
 
 装好后，新建会话会多出 **「伴侣模式」** 预设，设置里多出 **「伴侣模式」** 一栏（人设卡 / 状态与记忆 / 回复 / 表情包 / 语音 / 空闲分析）。如果 profile 里还装了官方 QQ Bot 插件，它也能直接收消息、发消息、发语音和表情包。
 
-> 版本 0.3.0 · MIT 协议 · 已在 DSH **0.2.2-rc.3**（Windows 桌面版）验证 · 仓库 [lovams/dsh-companion-qqbot](https://github.com/lovams/dsh-companion-qqbot)
+> 版本 0.3.1 · MIT 协议 · 已在 DSH **0.2.3-alpha.4**（Windows 桌面版 / Linux Web 版）验证 · 仓库 [lovams/dsh-companion-qqbot](https://github.com/lovams/dsh-companion-qqbot)
 >
 > 目前仅供个人使用，未做多用户隔离。本插件代码由 DeepSeek 编写。
 
@@ -31,7 +31,7 @@
 
 | 需要 | 说明 |
 | --- | --- |
-| **DSH 0.2.2-rc.1 或更新** | 0.2.2-rc.3 已验证，0.2.2-rc.1 也已手动测试通过。旧版 0.2.2 在 rc.1 上失败，是因为预设挂了 rc.1 不存在的 `@deepseek-ai/dsh-tool-office`；0.2.3 预设已移除 Office。版本太低会装不上，提示 `incompatible-version`。 |
+| **DSH 0.2.3-alpha.4 或更新** | 0.2.3-alpha.4 已验证；0.2.2 系列不再承诺。0.2.2-rc.2 起设置页鉴权改由宿主路由 `auth` 准入承担（旧的 `connection.requestRejection` 已移除），旧版宿主上本插件的设置页不可用；0.2.2-rc.1 还另有预设挂了 rc.1 不存在的 `@deepseek-ai/dsh-tool-office` 的问题。版本太低会装不上，提示 `incompatible-version`。 |
 | **Git** | **只有从 GitHub 源码安装才需要**；npm 安装不需要。Windows 装 [Git for Windows](https://git-scm.com/download/win)，装完在终端敲 `git --version` 能出版本号就行。 |
 | **pnpm** | **界面安装不需要**（DSH 自带包管理器）。只有 Web 版 / 命令行安装需要 `pnpm` 在 PATH 里。 |
 | **网络** | npm 安装要能访问 npm registry；GitHub 源码安装要能打开 GitHub。装不上大多数是网络或 Git 的问题，见[出问题了](#出问题了)。 |
@@ -84,10 +84,10 @@ dsh plugin --profile web add "github:lovams/dsh-companion-qqbot"
    dsh plugin --profile web add "/home/你的用户名/plugins/dsh-companion-qqbot-main"
    ```
 
-   如果拿到的是压缩包 `dsh-companion-qqbot-0.3.0.tgz`，就直接指向它：
+   如果拿到的是压缩包 `dsh-companion-qqbot-0.3.1.tgz`，就直接指向它：
 
    ```bash
-   dsh plugin --profile web add "/home/你的用户名/plugins/dsh-companion-qqbot-0.3.0.tgz"
+   dsh plugin --profile web add "/home/你的用户名/plugins/dsh-companion-qqbot-0.3.1.tgz"
    ```
 
 **注意事项**
@@ -196,7 +196,7 @@ dsh plugin --profile web add "github:lovams/dsh-companion-qqbot"
 **为什么 GitHub 源必须先卸载**：同一个包还装着的时候再装一次，会被判为 `already-installed` 直接拒绝；先卸载也是为了让新的代码文件真正替换掉旧的。
 
 - **更新不会动数据**：人设卡、好感、记忆、语音配置都在 `~/.dsh/companion-mode/`，卸载重装都不碰。
-- **想锁定版本**：npm 安装写 `dsh-companion-qqbot@0.3.0`；GitHub 安装写 `github:lovams/dsh-companion-qqbot#` 加**完整的 40 位提交号**，提交号从仓库的 Commits 页面复制。
+- **想锁定版本**：npm 安装写 `dsh-companion-qqbot@0.3.1`；GitHub 安装写 `github:lovams/dsh-companion-qqbot#` 加**完整的 40 位提交号**，提交号从仓库的 Commits 页面复制。
 - 更新完**重启 DSH** 再验收。
 
 ---
@@ -218,8 +218,8 @@ dsh plugin --profile web add "github:lovams/dsh-companion-qqbot"
 
 | 你看到的提示 | 意思 | 怎么办 |
 | --- | --- | --- |
-| 版本不兼容 / `incompatible-version` | 你的 DSH 比插件要求的旧 | 升级 DSH 到 0.2.2-rc.1 或更新。确实要强装见下方折叠 |
-| 0.2.2-rc.1 下预设加载失败，日志里是 `tool-office (@deepseek-ai/dsh-tool-office): never started` | 旧版 0.2.2 预设挂了 rc.1 里不存在的 Office 包 | 用 0.2.3 或更新：预设已不挂 Office，rc.1 已手动测试通过。若还出现别的 `<包名>: never started`，把那一行发我 |
+| 版本不兼容 / `incompatible-version` | 你的 DSH 比插件要求的旧 | 升级 DSH 到 0.2.3-alpha.4 或更新。确实要强装见下方折叠 |
+| 0.2.2 系列上设置页打不开（宿主返回 401/503） | 0.2.2-rc.2 移除了本插件旧版使用的 `connection.requestRejection`，设置页鉴权改成宿主路由 `auth` 准入 | 升级 DSH 到 0.2.3-alpha.4 或更新；0.2.2 系列不再承诺 |
 | `already-installed` | 这个包已经装过了 | GitHub 源要更新就先卸载再装；npm 源用插件页的「更新」 |
 | 无法访问 GitHub / 连接 GitHub 超时 | 网络拉不到仓库 | 改用 npm 安装（不需要 GitHub），或挂代理后用本地目录 / 压缩包方式 |
 | 找不到包 / pnpm 报 404 | 包名或地址抄错了 | npm 安装填 `dsh-companion-qqbot`；GitHub 源填 `github:lovams/dsh-companion-qqbot`。先确认 <https://www.npmjs.com/package/dsh-companion-qqbot> 或 <https://github.com/lovams/dsh-companion-qqbot> 能打开 |
@@ -236,15 +236,15 @@ dsh plugin --profile web add "github:lovams/dsh-companion-qqbot"
 <details>
 <summary>确实要跨版本强装（有崩溃风险，进阶）</summary>
 
-插件声明的 DSH 版本要求写在 `package.json` 的 `engines.dsh` 里（0.2.3 起是 `>=0.2.2-rc.1`）。运行版本不满足时，安装会被拦下来。只有你的 DSH 比 rc.1 还旧、确实要试，才需要版本豁免（官方术语 exemption）：
+插件声明的 DSH 版本要求写在 `package.json` 的 `engines.dsh` 里（本版是 `^0.2.3-alpha.4`）。运行版本不满足时，安装会被拦下来。只有你的 DSH 比 0.2.3-alpha.4 还旧、确实要试，才需要版本豁免（官方术语 exemption）：
 
 ```bash
-dsh plugin --profile web allow-version dsh-companion-qqbot@0.3.0 --dsh-version 0.2.1-rc.5 --accept-risk
+dsh plugin --profile web allow-version dsh-companion-qqbot@0.3.1 --dsh-version 0.2.2-rc.3 --accept-risk
 ```
 
-把 `--dsh-version` 换成你**实际在跑**的那个 DSH 版本号。本插件在 `0.2.2-rc.1` 和 `0.2.2-rc.3` 上验证过，0.2.1 及更旧属于未验证组合。
+把 `--dsh-version` 换成你**实际在跑**的那个 DSH 版本号。本插件只在 `0.2.3-alpha.4` 上验证过，0.2.2 系列及更旧属于未验证组合。
 
-豁免只解决「安装被拦」这一件事：0.2.2-rc.1 上预设里的 Office 工具起不来（`tool-office: never started`）是宿主 rc.1 的缺陷，不在豁免范围内；0.2.3 的新预设已经不挂 Office 工具，但 rc.1 仍属未验证组合。豁免只对「这一个包 + 这一个 DSH 版本」生效，升级任一边都会重新拦截。强装可能崩溃或丢数据，只在你清楚风险时用。
+豁免只解决「安装被拦」这一件事：0.2.2 系列上设置页依赖的宿主鉴权契约已经变了（`connection.requestRejection` 被移除），即使强装，设置页也读不到数据；0.2.2-rc.1 还另有预设 Office 插件起不来的问题。这些都不在豁免范围内。豁免只对「这一个包 + 这一个 DSH 版本」生效，升级任一边都会重新拦截。强装可能崩溃或丢数据，只在你清楚风险时用。
 
 </details>
 
@@ -543,11 +543,11 @@ dsh plugin --profile web allow-version dsh-companion-qqbot@0.3.0 --dsh-version 0
 
 ## 兼容性
 
-- **已验证**：DSH 0.2.2-rc.3 / Windows 桌面版；DSH 0.2.2-rc.1 由用户手动测试通过（2026-12-02）。
-- **未实测**：DSH 0.2.2-rc.2；0.2.1 及更旧。
-- **0.2.2-rc.1 说明**：旧版 0.2.2 在 rc.1 上失败，是因为预设挂了 rc.1 里不存在的 `@deepseek-ai/dsh-tool-office`（rc.1 的 `document` 下只有 `office-to-pdf`），Loader 停在 `never started`。0.2.3 预设已移除 Office 等工程向工具，并把最低版本降回 rc.1。
+- **已验证**：DSH 0.2.3-alpha.4（Windows 桌面版与 Linux Web 版；Node 24.24.0）。宿主插件挂载、设置页桥（无凭据 401、带 cookie 200）已实测；六个标签页的内容都由同一份 state 返回，写操作与两个伴侣工具的开关注册/注销由离线用例覆盖。
+- **未实测**：DSH 0.2.3 之后的版本；0.2.2 系列不再承诺（0.2.2-rc.2 起设置页鉴权改由宿主路由 `auth` 准入，旧的 `connection.requestRejection` 已移除）。
+- **0.3.1 适配说明**：修了两处 0.2.3 宿主契约 —— 设置页桥显式声明 `auth: 'required'`（鉴权交给宿主），条件工具从 `{ when }` 改为按开关注册/注销（1 秒同步 + `agent/pre-step` 兜底）。0.2.2-rc.1 上预设 Office 插件起不来的旧问题与本版无关，0.2.3 预设已不挂 Office。
 - Linux / Web 端用的是同一套插件接口（纯 JS、没有平台特定路径），但**没在真实 Linux 主机上跑过**，以你的实际环境为准。
-- 依赖 DSH 的这些能力：系统提示词片段、设置页席位、自建 HTTP 路由、凭据中心、模型流式调用、定时器、会话事件。DSH 大版本升级后请重新验收。
+- 依赖 DSH 的这些能力：系统提示词片段、设置页席位、自建 HTTP 路由（鉴权由宿主 WebServer 路由 `auth` 准入承担）、凭据中心、模型流式调用、定时器、会话事件。DSH 大版本升级后请重新验收。
 - 空闲分析用的是**进程内**定时器：DSH 完全退出期间不分析，下次启动会立刻补跑过期的会话。
 - 语音内置脚本的端点和字段是**可覆盖的参考实现**（`endpointOverrides`，或在设置页换成自定义厂商）；厂商改版时一般不用改代码。
 - 自定义厂商的 JSON 模板**不做跨域/内网限制**：它就是你本机发出的一个 HTTP 请求，填 `http://127.0.0.1:8000/tts` 也能用。

@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { createBridge } from '../lib/bridge.js'
+import { BRIDGE_PREFIX, createBridge } from '../lib/bridge.js'
 import { createStore } from '../lib/store.js'
 import { initialState } from '../lib/state.js'
 import { createTtsEngine } from '../lib/tts.js'
@@ -495,4 +495,45 @@ test('未知动作返回明确错误', async () => {
   const result = await ctx.action('nope', {})
   assert.equal(result.ok, false)
   assert.equal(result.code, 'unknown-action')
+})
+
+function fakeResponse() {
+  const response = {
+    statusCode: undefined,
+    headers: undefined,
+    body: '',
+    writeHead(status, headers) {
+      response.statusCode = status
+      response.headers = headers
+    },
+    end(payload) {
+      response.body += payload ?? ''
+    },
+  }
+  return response
+}
+
+test('设置桥：四条路由都显式要求宿主 auth 准入，method 不符返回 405', async () => {
+  const ctx = setup()
+  assert.deepEqual(
+    ctx.bridge.routes.map((route) => route.path),
+    [`${BRIDGE_PREFIX}/state`, `${BRIDGE_PREFIX}/action`, `${BRIDGE_PREFIX}/upload`, `${BRIDGE_PREFIX}/audio`],
+  )
+  for (const route of ctx.bridge.routes) {
+    assert.equal(route.kind, 'exact')
+    // 0.2.2-rc.2 起 connection.requestRejection 已被移除，鉴权由宿主路由准入承担。
+    assert.equal(route.auth, 'required', `${route.path} 必须走宿主的 required 准入`)
+    assert.equal(typeof route.handler, 'function')
+  }
+
+  const state = ctx.bridge.routes.find((route) => route.path === `${BRIDGE_PREFIX}/state`)
+  const rejected = fakeResponse()
+  await state.handler({ method: 'GET', headers: { host: '127.0.0.1:3080' } }, rejected)
+  assert.equal(rejected.statusCode, 405)
+  assert.equal(JSON.parse(rejected.body).error, 'method not allowed: GET')
+
+  const accepted = fakeResponse()
+  await state.handler({ method: 'POST', headers: { host: '127.0.0.1:3080' } }, accepted)
+  assert.equal(accepted.statusCode, 200)
+  assert.equal(JSON.parse(accepted.body).ok, true)
 })

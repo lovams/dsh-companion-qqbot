@@ -1,7 +1,7 @@
 /**
  * 预设内插件（agent.js）的离线冒烟：用假 ctx 挂载一次，验证
  *   - 提示词片段注册信息（name/order/interpolate）与动态求值
- *   - 语音工具只在总开关打开时对模型可见
+ *   - 语音/表情包工具按开关注册与注销（0.2.3 没有 `{ when }`）
  *   - 组装结果里固定条目逐字存在
  *   - `agent/pre-step` 给入站用户消息打一次分钟级时间戳
  */
@@ -21,14 +21,28 @@ function mount(dir, extra = {}) {
   const tools = []
   const executed = []
   const listeners = []
+  const effects = []
+  let intervalCallback
+  let intervalMs
   const home = extra.home ?? path.join(os.tmpdir(), 'companion-no-qq-home')
   const ctx = {
     logger: () => ({ info() {}, warn() {}, debug() {} }),
-    effect: (fn) => fn(),
+    effect(fn) {
+      const dispose = fn()
+      effects.push(dispose)
+      return dispose
+    },
     get: (key) => (extra.services ?? {})[key],
     on(event, handler, options) {
       listeners.push({ event, handler, options })
       return () => {}
+    },
+    interval(callback, ms) {
+      intervalCallback = callback
+      intervalMs = ms
+      return () => {
+        intervalCallback = undefined
+      }
     },
     systemPrompt: {
       section(section) {
@@ -37,9 +51,15 @@ function mount(dir, extra = {}) {
       },
     },
     tools: {
-      register(definition, options) {
-        tools.push({ definition, options })
-        return () => {}
+      register(definition) {
+        const entry = { definition, disposed: false }
+        tools.push(entry)
+        return () => {
+          if (entry.disposed) return
+          entry.disposed = true
+          const index = tools.indexOf(entry)
+          if (index >= 0) tools.splice(index, 1)
+        }
       },
       execute(batch) {
         executed.push(batch)
@@ -48,7 +68,25 @@ function mount(dir, extra = {}) {
     },
   }
   apply(ctx, { dataDir: dir, now: () => 1_700_000_000_000, home, ...(extra.config ?? {}) })
-  return { sections, tools, executed, listeners }
+  return {
+    sections,
+    tools,
+    executed,
+    listeners,
+    intervalMs,
+    /** 手动触发条件工具的同步轮询。 */
+    tick() {
+      intervalCallback?.()
+    },
+    /** 模拟宿主卸载插件：按注册顺序的逆序执行 effect 清理。 */
+    unmount() {
+      for (const dispose of effects.reverse()) {
+        try {
+          dispose?.()
+        } catch {}
+      }
+    },
+  }
 }
 
 /** 假的一条宿主 UserMessage。 */
@@ -74,7 +112,7 @@ function toolOf(tools, name) {
 
 test('预设插件：导出形态', () => {
   assert.equal(name, 'companion-prompt')
-  assert.deepEqual(inject, ['systemPrompt', 'tools'])
+  assert.deepEqual(inject, ['systemPrompt', 'tools', 'timer'])
   assert.equal(typeof apply, 'function')
 })
 
@@ -108,38 +146,70 @@ test('预设插件：片段每次求值都读最新存储（不缓存）', async
   assert.ok(after.startsWith(FIXED_ITEM), '固定条目永远在最前')
 })
 
-test('预设插件：语音与表情包两个工具，可见性跟着各自开关', async () => {
+test('条件工具：默认不注册，开关打开后由轮询注册，关闭即注销', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-agent-'))
-  const { tools } = mount(dir)
-  assert.equal(tools.length, 2)
-  const voiceTool = toolOf(tools, 'companion_speak')
-  const stickerTool = toolOf(tools, 'companion_sticker')
-  assert.equal(typeof voiceTool.definition.execute, 'function')
-  assert.equal(typeof voiceTool.definition.output.render, 'function')
-  assert.ok(voiceTool.definition.parameters.properties.text)
-  assert.equal(voiceTool.options.when({}), false, '语音总开关默认关闭时工具不可见')
-  assert.equal(stickerTool.options.when({}), false, '表情包默认关闭时工具不可见')
+  const mounted = mount(dir)
+  assert.equal(mounted.tools.length, 0, '两个开关默认都关闭时不应注册工具')
+  assert.equal(mounted.intervalMs, 1000, '条件工具靠 1 秒轮询同步（capture 在 pre-step 之前）')
 
   const store = createStore({ dir })
   await store.mutate((snapshot) => {
     snapshot.ui.voice.enabled = true
     return snapshot
   })
-  assert.equal(voiceTool.options.when({}), true)
-  assert.equal(stickerTool.options.when({}), false, '只开语音不能顺带露出表情包工具')
+  mounted.tick()
+  assert.equal(mounted.tools.length, 1)
+  const voiceTool = toolOf(mounted.tools, 'companion_speak')
+  assert.equal(typeof voiceTool.definition.execute, 'function')
+  assert.equal(typeof voiceTool.definition.output.render, 'function')
+  assert.ok(voiceTool.definition.parameters.properties.text)
+  assert.equal(
+    mounted.tools.some((entry) => entry.definition.name === 'companion_sticker'),
+    false,
+    '只开语音不能顺带露出表情包工具',
+  )
 
   const stickerDir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-agent-stickers-'))
   await store.mutate((snapshot) => {
     snapshot.ui.sticker = { enabled: true, dir: stickerDir }
     return snapshot
   })
-  assert.equal(stickerTool.options.when({}), true)
+  mounted.tick()
+  assert.equal(mounted.tools.length, 2)
+  assert.ok(toolOf(mounted.tools, 'companion_sticker'))
+
+  await store.mutate((snapshot) => {
+    snapshot.ui.voice.enabled = false
+    return snapshot
+  })
+  mounted.tick()
+  assert.deepEqual(
+    mounted.tools.map((entry) => entry.definition.name),
+    ['companion_sticker'],
+    '关掉语音只注销语音工具',
+  )
+
+  mounted.unmount()
+  assert.equal(mounted.tools.length, 0, '卸载插件时必须注销全部工具')
+  mounted.tick()
+  assert.equal(mounted.tools.length, 0, '卸载后轮询也已停止')
 })
 
-test('预设插件：语音关闭时直接调用工具会报错而不是静默', async () => {
+test('条件工具：注销后本步仍可能被调用，execute 的「未开启」兜底保留', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-agent-'))
-  const { tools } = mount(dir)
-  const { definition } = toolOf(tools, 'companion_speak')
+  const store = createStore({ dir })
+  await store.mutate((snapshot) => {
+    snapshot.ui.voice.enabled = true
+    return snapshot
+  })
+  const mounted = mount(dir)
+  const { definition } = toolOf(mounted.tools, 'companion_speak')
+  await store.mutate((snapshot) => {
+    snapshot.ui.voice.enabled = false
+    return snapshot
+  })
+  mounted.tick()
+  assert.equal(mounted.tools.length, 0)
   await assert.rejects(() => definition.execute({ text: '你好' }, { signal: new AbortController().signal }), /语音功能未开启/)
 })
 
@@ -266,12 +336,23 @@ test('表情包工具：有 QQ 插件时复制到 media 白名单根', async () 
 
 test('表情包工具：开关关掉或目录不可读时明确报错', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-agent-'))
+  const stickerDir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-agent-stickers-'))
+  fs.writeFileSync(path.join(stickerDir, '开心.png'), 'PNG')
+  const store = createStore({ dir })
+  await store.mutate((snapshot) => {
+    snapshot.ui.sticker = { enabled: true, dir: stickerDir }
+    return snapshot
+  })
   const { tools } = mount(dir)
   const { definition } = toolOf(tools, 'companion_sticker')
+
+  await store.mutate((snapshot) => {
+    snapshot.ui.sticker = { enabled: false, dir: stickerDir }
+    return snapshot
+  })
   await assert.rejects(() => definition.execute({ name: '开心' }, {}), /表情包功能未开启/)
 
   const missing = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-agent-missing-'))
-  const store = createStore({ dir })
   await store.mutate((snapshot) => {
     snapshot.ui.sticker = { enabled: true, dir: path.join(missing, 'nope') }
     return snapshot

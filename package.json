@@ -1,6 +1,6 @@
 {
   "name": "dsh-companion-qqbot",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "伴侣模式：为 DeepSeek Harness 增加带人设卡、好感度、关系破裂、每日情绪、长期记忆、表情包与空闲分析的伴侣 agent 预设。",
   "type": "module",
   "main": "./index.js",
@@ -37,7 +37,7 @@
   },
   "engines": {
     "node": ">=20",
-    "dsh": ">=0.2.2-rc.1"
+    "dsh": "^0.2.3-alpha.4"
   },
   "scripts": {
     "test": "node --test test/*.test.mjs"
@@ -50,15 +50,16 @@
       "platform": "web"
     },
     "engines": {
-      "dsh": ">=0.2.2-rc.1"
+      "dsh": "^0.2.3-alpha.4"
     },
     "compatibility": {
       "dshReleases": {
-        "0.2.2-rc.1": "compatible",
+        "0.2.2-rc.1": "unverified",
         "0.2.2-rc.2": "unverified",
-        "0.2.2-rc.3": "compatible"
+        "0.2.2-rc.3": "unverified",
+        "0.2.3-alpha.4": "compatible"
       },
-      "note": "0.2.2-rc.3（Windows 桌面内嵌运行时）已验证；0.2.2-rc.1 由用户手动测试通过（2026-12-02）。旧版 0.2.2 在 rc.1 上失败，是因为预设挂了 rc.1 不存在的 @deepseek-ai/dsh-tool-office（rc.1 的 document 下只有 office-to-pdf），Loader 停在 never started；0.2.3 预设已移除 Office 等工程向工具。0.3.0 增加表情包工具与好感 4/5 档，只依赖同一组宿主能力（tools.register / systemPrompt.section / 自建 webServer 设置桥 / credentials / llm.stream），没有新增宿主包。0.3.0 同日追加：语音新增 MiniMax 同步合成内置脚本与多家自定义厂商（JSON 模板），只用到内置 fetch 与既有的设置桥 / 凭据接口，同样没有新增宿主依赖。宿主大版本升级后请重新验收。"
+      "note": "0.2.3-alpha.4 已验证（2026-12-10）：宿主插件挂载、设置页桥读写（无凭据 401，带 cookie 200）、companion_speak / companion_sticker 按开关注册与注销（离线用例）。0.2.2 系列不再承诺：0.2.2-rc.2 移除了 connection.requestRejection 并改由宿主 WebServer 路由 auth 准入承担设置页鉴权，旧版插件在 rc.2 及以后设置页不可用；0.2.2-rc.1 另有预设挂了 rc.1 不存在的 @deepseek-ai/dsh-tool-office 的问题。0.3.0 增加的表情包工具、好感 4/5 档、MiniMax 与多自定义厂商（JSON 模板）都只用到既有宿主能力（tools.register / systemPrompt.section / 自建 webServer 设置桥 / credentials / llm.stream），没有新增宿主包依赖。宿主大版本升级后请重新验收。"
     }
   }
 }
