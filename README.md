@@ -21,7 +21,7 @@
 
 装好后，新建会话会多出 **「伴侣模式」** 预设，设置里多出 **「伴侣模式」** 一栏（人设卡 / 状态与记忆 / 回复 / 表情包 / 语音 / 空闲分析）。如果 profile 里还装了官方 QQ Bot 插件，它也能直接收消息、发消息、发语音和表情包。
 
-> 版本 0.3.1 · MIT 协议 · 已在 DSH **0.2.3-alpha.4**（Windows 桌面版 / Linux Web 版）验证，**0.2.2-rc.3 复测中** · 仓库 [lovams/dsh-companion-qqbot](https://github.com/lovams/dsh-companion-qqbot)
+> 版本 0.3.1 · MIT 协议 · 已在 DSH **0.2.3-alpha.4** 与 **0.2.2-rc.3** 验证 · 仓库 [lovams/dsh-companion-qqbot](https://github.com/lovams/dsh-companion-qqbot)
 >
 > 目前仅供个人使用，未做多用户隔离。本插件代码由 DeepSeek 编写。
 
@@ -31,7 +31,7 @@
 
 | 需要 | 说明 |
 | --- | --- |
-| **DSH 0.2.2-rc.3 或更新** | 0.2.3-alpha.4 已验证；**0.2.2-rc.3 已放开安装下界、正在复测**（复测通过前按未验证对待）。0.2.2-rc.2 及更旧不在支持范围：rc.1 没有设置页所需的宿主路由 `auth` 准入，且预设还挂了 rc.1 不存在的 `@deepseek-ai/dsh-tool-office`。版本太低会装不上，提示 `incompatible-version`。 |
+| **DSH 0.2.2-rc.3 或更新** | 0.2.3-alpha.4 与 0.2.2-rc.3 都已验证（后者为用户实测）。0.2.2-rc.2 及更旧不在支持范围：rc.1 没有设置页所需的宿主路由 `auth` 准入，且预设还挂了 rc.1 不存在的 `@deepseek-ai/dsh-tool-office`。版本太低会装不上，提示 `incompatible-version`。 |
 | **Git** | **只有从 GitHub 源码安装才需要**；npm 安装不需要。Windows 装 [Git for Windows](https://git-scm.com/download/win)，装完在终端敲 `git --version` 能出版本号就行。 |
 | **pnpm** | **界面安装不需要**（DSH 自带包管理器）。只有 Web 版 / 命令行安装需要 `pnpm` 在 PATH 里。 |
 | **网络** | npm 安装要能访问 npm registry；GitHub 源码安装要能打开 GitHub。装不上大多数是网络或 Git 的问题，见[出问题了](#出问题了)。 |
@@ -242,7 +242,7 @@ dsh plugin --profile web add "github:lovams/dsh-companion-qqbot"
 dsh plugin --profile web allow-version dsh-companion-qqbot@0.3.1 --dsh-version 0.2.2-rc.1 --accept-risk
 ```
 
-把 `--dsh-version` 换成你**实际在跑**的那个 DSH 版本号。本插件在 `0.2.3-alpha.4` 上验证过；`0.2.2-rc.3` 正在复测；0.2.2-rc.2 及更旧属于未验证组合。
+把 `--dsh-version` 换成你**实际在跑**的那个 DSH 版本号。本插件在 `0.2.3-alpha.4` 与 `0.2.2-rc.3` 上验证过，0.2.2-rc.2 及更旧属于未验证组合。
 
 豁免只解决「安装被拦」这一件事：0.2.2-rc.1 没有新版设置页所需的宿主路由 `auth` 准入，即使强装，设置页也读不到数据；rc.1 还另有预设 Office 插件起不来的问题。这些都不在豁免范围内。豁免只对「这一个包 + 这一个 DSH 版本」生效，升级任一边都会重新拦截。强装可能崩溃或丢数据，只在你清楚风险时用。
 
@@ -544,7 +544,7 @@ dsh plugin --profile web allow-version dsh-companion-qqbot@0.3.1 --dsh-version 0
 ## 兼容性
 
 - **已验证**：DSH 0.2.3-alpha.4（Windows 桌面版与 Linux Web 版；Node 24.24.0）。宿主插件挂载、设置页桥（无凭据 401、带 cookie 200）已实测；六个标签页的内容都由同一份 state 返回，写操作与两个伴侣工具的开关注册/注销由离线用例覆盖。
-- **复测中**：DSH 0.2.2-rc.3（为复测已把下界放到 `^0.2.2-rc.3`，兼容表仍标 `unverified`）。设置页用的路由 `auth` 准入从 rc.2 起就有，理论上可直接运行；复测通过后再标 compatible。
+- **已验证**：DSH 0.2.2-rc.3（2026-12-10 用户实测，安装与基本使用正常）。安装下界即 `^0.2.2-rc.3`，兼容表已标 `compatible`；设置页用的路由 `auth` 准入从 rc.2 起就有。
 - **未实测**：0.2.2-rc.2 及更旧；0.2.3-alpha.1 / alpha.2 / alpha.3（安装范围允许，但未实测；alpha.2 引入的 `tools.register` 单参变更正是本版适配的内容）；0.2.3 之后的版本。
 - **0.3.1 适配说明**：修了两处 0.2.3 宿主契约 —— 设置页桥显式声明 `auth: 'required'`（鉴权交给宿主），条件工具从 `{ when }` 改为按开关注册/注销（1 秒同步 + `agent/pre-step` 兜底）。0.2.2-rc.1 上预设 Office 插件起不来的旧问题与本版无关，0.2.3 预设已不挂 Office。
 - Linux / Web 端用的是同一套插件接口（纯 JS、没有平台特定路径）；本次在 WSL（Debian）的 0.2.3-alpha.4 上用临时 profile 验证过设置桥，未在真实桌面 Linux 上完整验收。

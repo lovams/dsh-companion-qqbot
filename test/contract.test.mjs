@@ -20,7 +20,7 @@ test('兼容性表包含当前验证版本且标为 compatible', () => {
   const releases = manifest.dsh?.compatibility?.dshReleases
   assert.equal(typeof releases, 'object')
   assert.equal(releases['0.2.3-alpha.4'], 'compatible')
-  assert.equal(releases['0.2.2-rc.3'], 'unverified')
+  assert.equal(releases['0.2.2-rc.3'], 'compatible')
   assert.match(manifest.dsh.compatibility.note, /0\.2\.2-rc\.3/)
 })
 

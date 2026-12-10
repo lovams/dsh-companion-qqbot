@@ -68,6 +68,6 @@ test('最低 DSH 版本与兼容性表对齐 0.2.2-rc.3', () => {
   assert.equal(manifest.engines.dsh, '^0.2.2-rc.3')
   assert.equal(manifest.dsh.engines.dsh, '^0.2.2-rc.3')
   assert.equal(manifest.dsh.compatibility.dshReleases['0.2.3-alpha.4'], 'compatible')
-  assert.notEqual(manifest.dsh.compatibility.dshReleases['0.2.2-rc.3'], 'compatible')
+  assert.equal(manifest.dsh.compatibility.dshReleases['0.2.2-rc.3'], 'compatible')
   assert.notEqual(manifest.dsh.compatibility.dshReleases['0.2.2-rc.1'], 'compatible')
 })
