@@ -37,7 +37,7 @@
   },
   "engines": {
     "node": ">=20",
-    "dsh": "^0.2.3-alpha.4"
+    "dsh": "^0.2.2-rc.3"
   },
   "scripts": {
     "test": "node --test test/*.test.mjs"
@@ -50,7 +50,7 @@
       "platform": "web"
     },
     "engines": {
-      "dsh": "^0.2.3-alpha.4"
+      "dsh": "^0.2.2-rc.3"
     },
     "compatibility": {
       "dshReleases": {
@@ -59,7 +59,7 @@
         "0.2.2-rc.3": "unverified",
         "0.2.3-alpha.4": "compatible"
       },
-      "note": "0.2.3-alpha.4 已验证（2026-12-10）：宿主插件挂载、设置页桥读写（无凭据 401，带 cookie 200）、companion_speak / companion_sticker 按开关注册与注销（离线用例）。0.2.2 系列不再承诺：0.2.2-rc.2 移除了 connection.requestRejection 并改由宿主 WebServer 路由 auth 准入承担设置页鉴权，旧版插件在 rc.2 及以后设置页不可用；0.2.2-rc.1 另有预设挂了 rc.1 不存在的 @deepseek-ai/dsh-tool-office 的问题。0.3.0 增加的表情包工具、好感 4/5 档、MiniMax 与多自定义厂商（JSON 模板）都只用到既有宿主能力（tools.register / systemPrompt.section / 自建 webServer 设置桥 / credentials / llm.stream），没有新增宿主包依赖。宿主大版本升级后请重新验收。"
+      "note": "0.2.3-alpha.4 已验证（2026-12-10）：宿主插件挂载、设置页桥读写（无凭据 401，带 cookie 200）、companion_speak / companion_sticker 按开关注册与注销（离线用例）。0.2.2-rc.3：安装下界已放开（engines.dsh = ^0.2.2-rc.3），正在复测；复测通过前仍标 unverified。rc.3 已有设置页所需的路由 auth 准入，理论上可直接运行；0.2.2-rc.1 没有该准入，且预设挂了 rc.1 不存在的 @deepseek-ai/dsh-tool-office，不兼容。0.3.0 增加的表情包工具、好感 4/5 档、MiniMax 与多自定义厂商（JSON 模板）都只用到既有宿主能力（tools.register / systemPrompt.section / 自建 webServer 设置桥 / credentials / llm.stream），没有新增宿主包依赖。宿主大版本升级后请重新验收。"
     }
   }
 }

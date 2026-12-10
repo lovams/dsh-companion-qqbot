@@ -62,12 +62,12 @@ test('终端工具关闭后台任务（因为没有 job_* 工具）', () => {
   }
 })
 
-test('最低 DSH 版本与兼容性表对齐 0.2.3-alpha.4', () => {
+test('最低 DSH 版本与兼容性表对齐 0.2.2-rc.3', () => {
   assert.equal(manifest.version, '0.3.1')
-  assert.equal(manifest.engines.dsh, '^0.2.3-alpha.4')
-  assert.equal(manifest.dsh.engines.dsh, '^0.2.3-alpha.4')
+  // 为在 0.2.2-rc.3 上复测，下界从 ^0.2.3-alpha.4 临时放开；复测通过前 rc.3 仍标 unverified。
+  assert.equal(manifest.engines.dsh, '^0.2.2-rc.3')
+  assert.equal(manifest.dsh.engines.dsh, '^0.2.2-rc.3')
   assert.equal(manifest.dsh.compatibility.dshReleases['0.2.3-alpha.4'], 'compatible')
-  // 0.2.2-rc.2 起设置页鉴权换了宿主契约，旧版本不再标 compatible。
   assert.notEqual(manifest.dsh.compatibility.dshReleases['0.2.2-rc.3'], 'compatible')
   assert.notEqual(manifest.dsh.compatibility.dshReleases['0.2.2-rc.1'], 'compatible')
 })

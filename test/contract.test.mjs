@@ -13,14 +13,15 @@ const manifest = JSON.parse(fs.readFileSync(new URL('../package.json', import.me
 test('宿主版本声明：顶层 engines 与 dsh.engines 必须一致', () => {
   assert.equal(typeof manifest.engines?.dsh, 'string')
   assert.equal(manifest.engines.dsh, manifest.dsh?.engines?.dsh)
-  assert.match(manifest.engines.dsh, /^\^0\.2\.3-alpha\.4$/)
+  assert.match(manifest.engines.dsh, /^\^0\.2\.2-rc\.3$/)
 })
 
 test('兼容性表包含当前验证版本且标为 compatible', () => {
   const releases = manifest.dsh?.compatibility?.dshReleases
   assert.equal(typeof releases, 'object')
   assert.equal(releases['0.2.3-alpha.4'], 'compatible')
-  assert.match(manifest.dsh.compatibility.note, /0\.2\.3-alpha\.4/)
+  assert.equal(releases['0.2.2-rc.3'], 'unverified')
+  assert.match(manifest.dsh.compatibility.note, /0\.2\.2-rc\.3/)
 })
 
 test('发布清单包含宿主入口、客户端入口与运行库', () => {
