@@ -21,7 +21,7 @@
 
 装好后，新建会话会多出 **「伴侣模式」** 预设，设置里多出 **「伴侣模式」** 一栏（人设卡 / 状态与记忆 / 回复 / 表情包 / 语音 / 空闲分析）。如果 profile 里还装了官方 QQ Bot 插件，它也能直接收消息、发消息、发语音和表情包。
 
-> 版本 0.3.1 · MIT 协议 · 已在 DSH **0.2.3-alpha.4** 与 **0.2.2-rc.3** 验证 · 仓库 [lovams/dsh-companion-qqbot](https://github.com/lovams/dsh-companion-qqbot)
+> 版本 0.3.2 · MIT 协议 · 已在 DSH **0.2.3-alpha.4** 与 **0.2.2-rc.3** 验证 · 仓库 [lovams/dsh-companion-qqbot](https://github.com/lovams/dsh-companion-qqbot)
 >
 > 目前仅供个人使用，未做多用户隔离。本插件代码由 DeepSeek 编写。
 
@@ -84,10 +84,10 @@ dsh plugin --profile web add "github:lovams/dsh-companion-qqbot"
    dsh plugin --profile web add "/home/你的用户名/plugins/dsh-companion-qqbot-main"
    ```
 
-   如果拿到的是压缩包 `dsh-companion-qqbot-0.3.1.tgz`，就直接指向它：
+   如果拿到的是压缩包 `dsh-companion-qqbot-0.3.2.tgz`，就直接指向它：
 
    ```bash
-   dsh plugin --profile web add "/home/你的用户名/plugins/dsh-companion-qqbot-0.3.1.tgz"
+   dsh plugin --profile web add "/home/你的用户名/plugins/dsh-companion-qqbot-0.3.2.tgz"
    ```
 
 **注意事项**
@@ -196,7 +196,7 @@ dsh plugin --profile web add "github:lovams/dsh-companion-qqbot"
 **为什么 GitHub 源必须先卸载**：同一个包还装着的时候再装一次，会被判为 `already-installed` 直接拒绝；先卸载也是为了让新的代码文件真正替换掉旧的。
 
 - **更新不会动数据**：人设卡、好感、记忆、语音配置都在 `~/.dsh/companion-mode/`，卸载重装都不碰。
-- **想锁定版本**：npm 安装写 `dsh-companion-qqbot@0.3.1`；GitHub 安装写 `github:lovams/dsh-companion-qqbot#` 加**完整的 40 位提交号**，提交号从仓库的 Commits 页面复制。
+- **想锁定版本**：npm 安装写 `dsh-companion-qqbot@0.3.2`；GitHub 安装写 `github:lovams/dsh-companion-qqbot#` 加**完整的 40 位提交号**，提交号从仓库的 Commits 页面复制。
 - 更新完**重启 DSH** 再验收。
 
 ---
@@ -239,7 +239,7 @@ dsh plugin --profile web add "github:lovams/dsh-companion-qqbot"
 插件声明的 DSH 版本要求写在 `package.json` 的 `engines.dsh` 里（本版是 `^0.2.2-rc.3`）。运行版本不满足时，安装会被拦下来。只有你的 DSH 比 0.2.2-rc.3 还旧、确实要试，才需要版本豁免（官方术语 exemption）：
 
 ```bash
-dsh plugin --profile web allow-version dsh-companion-qqbot@0.3.1 --dsh-version 0.2.2-rc.1 --accept-risk
+dsh plugin --profile web allow-version dsh-companion-qqbot@0.3.2 --dsh-version 0.2.2-rc.1 --accept-risk
 ```
 
 把 `--dsh-version` 换成你**实际在跑**的那个 DSH 版本号。本插件在 `0.2.3-alpha.4` 与 `0.2.2-rc.3` 上验证过，0.2.2-rc.2 及更旧属于未验证组合。
@@ -259,7 +259,7 @@ dsh plugin --profile web allow-version dsh-companion-qqbot@0.3.1 --dsh-version 0
 | **关系破裂** | 好感跌到最低再跌一次就会破裂；回暖要分两次，也可以手动解除。 |
 | **每日情绪** | 疲惫 / 低落 / 平常 / 高涨，每天本地 0 点重掷一次，当天重启不会重掷；疲惫档概率更低（约 10%）。 |
 | **长期记忆** | 每张卡最多 100 条、单条最多 80 字，超出淘汰最旧的；注入时最新优先、最多 20 条。 |
-| **空闲分析** | 每次对话开始 20 分钟后自动复盘一次，产出好感 / 情绪变化和新记忆。好感默认涨得极慢；可以整个关掉。 |
+| **空闲分析** | 每次对话开始 20 分钟后自动复盘一次，产出好感 / 情绪变化和新记忆。只分析「伴侣模式」预设的 QQ / IM 会话（默认不含 Web GUI 对话）；好感默认涨得极慢；可以整个关掉。 |
 | **回复长度** | 固定规则：日常聊天一轮 1~2 句、40 字内；只有对方明确要长文才展开。 |
 | **表情包** | 默认关闭。填一个本地文件夹，模型从里面挑图片、再调用 QQ 发送工具发出去；只读本地，不联网。 |
 | **语音** | 默认关闭。可合成语音（默认音色或克隆声音），但**只生成不发送**，由模型自己调 `qqbot_send_file` 发到 QQ。 |
@@ -281,6 +281,7 @@ dsh plugin --profile web allow-version dsh-companion-qqbot@0.3.1 --dsh-version 0
 | 删掉某条记忆 / 清空 | 状态与记忆 → 长期记忆 → 逐条删 或「清空」 |
 | 改档位文案 | 状态与记忆 → 改完保存；「恢复默认」可以还原七档 |
 | 关掉自动分析（省钱） | 空闲分析 → 关掉「启用」 |
+| 只分析 QQ 对话 / 连桌面端一起分析 | 空闲分析 → 采集范围 |
 | 允许它不回我 / 要求它必须回 | 回复 → 勾选 / 取消「允许对方不回复（推荐勾选）」 |
 | 让它发表情包 | 表情包 → 打开开关并填好文件夹路径；模型自己决定什么时候发 |
 
@@ -333,6 +334,7 @@ dsh plugin --profile web allow-version dsh-companion-qqbot@0.3.1 --dsh-version 0
 
 **空闲分析**
 
+- **只分析哪些会话**：只采集**「伴侣模式」预设**的会话（同一个 DSH 里用 `standard` 等预设跑的开发 / 工程会话一条都不采）。默认再限定为 **QQ 等 IM 入站会话**：桌面端（Web GUI / 桌面客户端）发来的消息带 `rpcId`，一律跳过 —— 所以在网页里调试插件、写代码的对话不会进记忆。想连桌面端的伴侣对话一起分析，把「空闲分析 → 采集范围」改成「伴侣模式的所有会话」。宿主注入的 `<system-reminder>` 机制块（cwd、技能清单等）也会被剥掉，不会进分析输入。
 - **什么时候触发**：这次对话的**第一条消息**之后 20 分钟。调度器每分钟扫一次，所以实际落在 20～21 分钟。锚点是「对话开始」，不是「最后一条消息」—— 一直聊也会按时分析。
 - **前置条件**：这段窗口里至少有一句你的话和一句它的回复，且最后一条是它的回复（它还在回的时候不分析）。
 - **发什么**：游标之后的对话内容、人设卡正文、当前好感 / 情绪 / 破裂状态、已有记忆、分析指令，作为**一次独立的模型请求**发出去。不写进任何会话，也不带工具。
@@ -520,6 +522,7 @@ dsh plugin --profile web allow-version dsh-companion-qqbot@0.3.1 --dsh-version 0
   想换位置，可以在插件行的 config 里设置 `dataDir`。
 
 - **会外发什么**：只有三件事 —— ①空闲分析触发时，把最近一段对话 + 人设卡 + 当前状态 + 已有记忆发给**你自己配置的模型服务**，**每触发一次就是一次额外请求，会计费**；②语音合成时，把要朗读的文本发给你选的 TTS 厂商；③你让它发表情包时，图片会通过 QQ 插件发到当前会话。除此之外不往外发任何东西；文件夹里的图片本身不会被上传，只有被选中的那一张会被读取并复制。开启表情包后，**文件名列表会随系统提示词进入每次模型请求**（和状态、记忆一样），文件名本身请不要放敏感信息。
+- **会读到哪些对话**：只有「伴侣模式」预设的 QQ / IM 会话（见上面「空闲分析 → 只分析哪些会话」）。开发会话、Web GUI 里和 agent 的对话不进分析输入，也不进长期记忆。旧版本（≤0.3.1）采过所有会话，升级后这些残留的会话记录会被自动丢弃；已经写进记忆的旧条目需要你自己在「状态与记忆」里删掉。
 - **想省钱**：设置 → 伴侣模式 → 空闲分析 → 关掉「启用」。关掉后不再分析、好感 / 情绪不再自动变化、不再新增记忆；已有的记忆仍会注入，每日情绪仍会重掷。
 - **分享给别人**：本目录里只有代码。把人设卡、记忆都装好之后打包发给别人，不会带走你自己的数据；别人装好是全新状态（空卡、好感中立）。
 
@@ -546,6 +549,7 @@ dsh plugin --profile web allow-version dsh-companion-qqbot@0.3.1 --dsh-version 0
 - **已验证**：DSH 0.2.3-alpha.4（Windows 桌面版与 Linux Web 版；Node 24.24.0）。宿主插件挂载、设置页桥（无凭据 401、带 cookie 200）已实测；六个标签页的内容都由同一份 state 返回，写操作与两个伴侣工具的开关注册/注销由离线用例覆盖。
 - **已验证**：DSH 0.2.2-rc.3（2026-12-10 用户实测，安装与基本使用正常）。安装下界即 `^0.2.2-rc.3`，兼容表已标 `compatible`；设置页用的路由 `auth` 准入从 rc.2 起就有。
 - **未实测**：0.2.2-rc.2 及更旧；0.2.3-alpha.1 / alpha.2 / alpha.3（安装范围允许，但未实测；alpha.2 引入的 `tools.register` 单参变更正是本版适配的内容）；0.2.3 之后的版本。
+- **0.3.2 修复**：空闲分析此前会采集同一 profile 里的**所有**会话（只排除了 subagent），Web GUI 里的开发 / 调试对话也被写进了长期记忆。现在只采「伴侣模式」预设的会话，并默认只采 QQ 等 IM 入站会话；旧版本残留的会话记录在升级时自动丢弃（已写入的记忆需手动删）。详见「空闲分析 → 只分析哪些会话」。
 - **0.3.1 适配说明**：修了两处 0.2.3 宿主契约 —— 设置页桥显式声明 `auth: 'required'`（鉴权交给宿主），条件工具从 `{ when }` 改为按开关注册/注销（1 秒同步 + `agent/pre-step` 兜底）。0.2.2-rc.1 上预设 Office 插件起不来的旧问题与本版无关，0.2.3 预设已不挂 Office。
 - Linux / Web 端用的是同一套插件接口（纯 JS、没有平台特定路径）；本次在 WSL（Debian）的 0.2.3-alpha.4 上用临时 profile 验证过设置桥，未在真实桌面 Linux 上完整验收。
 - 依赖 DSH 的这些能力：系统提示词片段、设置页席位、自建 HTTP 路由（鉴权由宿主 WebServer 路由 `auth` 准入承担）、凭据中心、模型流式调用、定时器、会话事件。DSH 大版本升级后请重新验收。

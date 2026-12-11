@@ -1,6 +1,6 @@
 {
   "name": "dsh-companion-qqbot",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "伴侣模式：为 DeepSeek Harness 增加带人设卡、好感度、关系破裂、每日情绪、长期记忆、表情包与空闲分析的伴侣 agent 预设。",
   "type": "module",
   "main": "./index.js",

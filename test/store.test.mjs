@@ -98,7 +98,7 @@ test('非法值被规范化（手改文件不会崩）', () => {
     states: { c1: { affection: 99, broken: true, emotion: -5 } },
     memories: { c1: [{ id: 'm1', content: 'ok', createdAt: 1 }, { content: '没有 id' }] },
   })
-  assert.equal(normalized.version, 1)
+  assert.equal(normalized.version, 2)
   assert.equal(normalized.ui.activeCardId, null, '不存在的启用卡要回落')
   assert.equal(normalized.ui.voice.mode, 'default')
   assert.equal(normalized.ui.voice.toneDefault, 'chat', '缺失的语气默认值要补上')
@@ -125,21 +125,63 @@ test('人设卡超过 5 张时截断', () => {
 
 test('会话窗口锚点：旧数据按缓冲区迁移，已分析过的等新消息开窗', () => {
   const normalized = normalizeStore({
+    version: 2,
     sessions: {
       legacy: {
         sessionId: 'legacy',
+        im: true,
         lastMessageAt: 5000,
         transcript: 'user: hi\nassistant: yo',
         userCount: 1,
         assistantCount: 1,
       },
-      analyzed: { sessionId: 'analyzed', lastMessageAt: 6000, transcript: '', userCount: 0, assistantCount: 0 },
-      fresh: { sessionId: 'fresh', lastMessageAt: 7000, windowStartedAt: 0, transcript: 'user: hi', userCount: 1 },
+      analyzed: { sessionId: 'analyzed', im: true, lastMessageAt: 6000, transcript: '', userCount: 0, assistantCount: 0 },
+      fresh: { sessionId: 'fresh', im: true, lastMessageAt: 7000, windowStartedAt: 0, transcript: 'user: hi', userCount: 1 },
     },
   })
   assert.equal(normalized.sessions.legacy.windowStartedAt, 5000, '有未分析内容：按最后一条消息补锚点')
   assert.equal(normalized.sessions.analyzed.windowStartedAt, 0, '缓冲区空的旧记录：等下一条用户消息')
   assert.equal(normalized.sessions.fresh.windowStartedAt, 0, '显式的 0 不能被迁移覆盖')
+})
+
+test('v1 → v2 迁移：没有 im 标记的会话记录整条丢弃（开发对话不再生成记忆）', () => {
+  const normalized = normalizeStore({
+    version: 1,
+    sessions: {
+      dev: { sessionId: 'dev', lastMessageAt: 5000, transcript: 'user: 改一下插件\nassistant: 好了', userCount: 1, assistantCount: 1 },
+      qq: { sessionId: 'qq', lastMessageAt: 6000, transcript: 'user: 在吗', userCount: 1, assistantCount: 0 },
+    },
+  })
+  assert.deepEqual(Object.keys(normalized.sessions), [], 'v1 记录一律丢弃')
+  // v2 的记录（带 im）原样保留
+  const kept = normalizeStore({ version: 2, sessions: { qq: { sessionId: 'qq', im: true, transcript: 'user: 在吗' } } })
+  assert.deepEqual(Object.keys(kept.sessions), ['qq'])
+})
+
+test('采集范围默认值：缺省 im，非法值回落，preset 可保存', () => {
+  assert.equal(normalizeStore({}).ui.analysis.scope, 'im')
+  assert.equal(normalizeStore({ ui: { analysis: { scope: 'nope' } } }).ui.analysis.scope, 'im')
+  assert.equal(normalizeStore({ ui: { analysis: { scope: 'preset' } } }).ui.analysis.scope, 'preset')
+})
+
+test('旧版本文件：needsPersist 为真，写回一次后变成 v2 且旧会话消失', async () => {
+  const dir = tmpDir()
+  fs.writeFileSync(
+    path.join(dir, STORE_FILE),
+    JSON.stringify({
+      version: 1,
+      sessions: { dev: { sessionId: 'dev', transcript: 'user: 改插件\nassistant: 好了', userCount: 1 } },
+    }),
+    'utf8',
+  )
+  const store = createStore({ dir })
+  assert.equal(store.needsPersist(), true)
+  assert.deepEqual(Object.keys(store.read().sessions), [], '内存里已经丢掉旧记录')
+  await store.mutate((snapshot) => snapshot)
+  assert.equal(store.needsPersist(), false)
+  const onDisk = JSON.parse(fs.readFileSync(path.join(dir, STORE_FILE), 'utf8'))
+  assert.equal(onDisk.version, 2)
+  assert.deepEqual(onDisk.sessions, {}, '磁盘上的开发对话被清掉')
 })
 
 test('mutate 串行：并发写入不丢更新', async () => {

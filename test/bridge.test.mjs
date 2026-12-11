@@ -242,6 +242,19 @@ test('空闲分析开关：关掉只影响是否分析，记忆保留', async ()
   assert.deepEqual(ctx.store.read().ui.analysis.model, { provider: 'deepseek', model: 'deepseek-chat' })
 })
 
+test('采集范围：默认 im，可切到 preset，非法值回落 im', async () => {
+  const ctx = setup()
+  const initial = await ctx.bridge.buildState()
+  assert.equal(initial.value.analysis.scope, 'im')
+
+  await ctx.action('analysis.set', { scope: 'preset' })
+  assert.equal(ctx.store.read().ui.analysis.scope, 'preset')
+  assert.equal((await ctx.bridge.buildState()).value.analysis.scope, 'preset')
+
+  await ctx.action('analysis.set', { scope: 'all' })
+  assert.equal(ctx.store.read().ui.analysis.scope, 'im', '非法值回落默认')
+})
+
 test('沉默开关：动作切换 + 视图给出当前倾向', async () => {
   const ctx = setup()
   const initial = await ctx.bridge.buildState()

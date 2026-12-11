@@ -12,6 +12,8 @@
 import {
   ANALYZE_AFTER_MS,
   ANALYZE_INPUT_MAX_CHARS,
+  CAPTURE_PRESETS,
+  CAPTURE_SCOPE_DEFAULT,
   TICK_MS,
 } from './lib/defaults.js'
 import { createAnalyzer } from './lib/analyzer.js'
@@ -29,13 +31,35 @@ export const inject = ['timer']
 
 const MAX_SESSIONS = 500
 
+/** 宿主注入的机制块（会话信息、技能清单、时间采样等），不是对方说的话。 */
+const SYSTEM_REMINDER_BLOCK = /<system-reminder>[\s\S]*?<\/system-reminder>/g
+
+/** 去掉 `<system-reminder>…</system-reminder>`：里面是 cwd、技能清单等宿主噪声。 */
+export function stripSystemReminders(text) {
+  return String(text ?? '').replace(SYSTEM_REMINDER_BLOCK, '')
+}
+
 function textOfContent(content) {
   if (!Array.isArray(content)) return ''
   const parts = []
   for (const block of content) {
-    if (block?.type === 'text' && typeof block.text === 'string') parts.push(block.text)
+    if (block?.type !== 'text' || typeof block.text !== 'string') continue
+    const text = stripSystemReminders(block.text).trim()
+    if (text) parts.push(text)
   }
   return parts.join('\n').trim()
+}
+
+/**
+ * 这条用户消息是不是 IM 入站（QQ 等）发来的。
+ *
+ * 桌面端（Web GUI / 桌面客户端）的 user-rpc 消息带 `source.rpcId`；QQ 网关入站
+ * 不带。注意宿主自己注入的 `<system-reminder>` 消息也不带 `rpcId`，所以判定前
+ * 必须先剥掉机制块（`textOfContent` 已经做了，空正文的消息直接不算）。
+ */
+export function isImMessage(event) {
+  const source = event?.data?.source
+  return !(source && typeof source.rpcId === 'string' && source.rpcId)
 }
 
 /** 把一条消息追加到会话缓冲区（超长时保留最近的部分）。 */
@@ -50,37 +74,64 @@ export function appendTranscript(transcript, role, text) {
 /**
  * 把一个 `session/event` 记进会话表。
  *
+ * 采集范围（这是本插件最容易越界的地方）：
+ * - 只认 `presets` 里的 agent 预设（默认只有 bundle 注册的 `companion`）。
+ *   同一个 DSH 里用 `standard` 等预设跑的开发/工程会话与伴侣无关，一条都不采。
+ * - `scope === 'im'`（默认）时只采 IM 入站会话：桌面端的 user-rpc 消息带
+ *   `source.rpcId`，直接跳过；QQ 网关入站不带。所以 Web GUI 里就算选了伴侣
+ *   预设，也不会被采集。
+ * - 子 agent / 侧聊会话不参与。
+ *
  * - 任何 user/assistant 消息都会刷新 `lastMessageAt`（包括只有工具调用的那几步），
  *   长轮次里不会因为「最后一条文本是用户那句」而误判一轮结束。
  * - 一段对话的「窗口锚点」`windowStartedAt` 只在该窗口第一条 **用户** 消息上写一次；
  *   分析成功应用后清零，下一条用户消息重新开窗。
- * - 只有真正带文本的消息才追加进 `transcript`。
- * - 子 agent 会话不参与。
+ * - 只有真正带文本的消息才追加进 `transcript`；纯机制消息（`<system-reminder>`、
+ *   纯图片）不建记录、不开窗。
  * @returns {Promise<{recorded: boolean, role?: string}>}
  */
-export async function recordSessionEvent({ store, session, event, at, maxSessions = MAX_SESSIONS }) {
+export async function recordSessionEvent({
+  store,
+  session,
+  event,
+  at,
+  maxSessions = MAX_SESSIONS,
+  presets = CAPTURE_PRESETS,
+  scope = undefined,
+}) {
   const header = session?.header
   if (!header?.id) return { recorded: false }
-  if (header.origin === 'subagent') return { recorded: false }
+  if (header.origin === 'subagent' || header.origin === 'side') return { recorded: false }
+  const preset = String(header.agentPreset ?? '')
+  if (!Array.isArray(presets) || !presets.includes(preset)) return { recorded: false }
+  const snapshot = store.read()
+  const captureScope = scope ?? snapshot?.ui?.analysis?.scope ?? CAPTURE_SCOPE_DEFAULT
   const type = event?.type
   let role
   let text = ''
   if (type === 'user/message') {
     role = 'user'
+    if (captureScope === 'im' && !isImMessage(event)) return { recorded: false }
     text = textOfContent(event?.data?.content)
+    // 纯机制消息（只有 system-reminder / 图片）不算对方说话：不建记录、不开窗。
+    if (!text) return { recorded: false }
   } else if (type === 'assistant/message') {
     role = 'assistant'
     text = textOfContent(event?.data?.message?.content)
+    // 没有用户消息打底的会话不建记录（例如插件加载前就开始的会话）。
+    if (!snapshot?.sessions?.[header.id]) return { recorded: false }
   } else {
     return { recorded: false }
   }
   const timestamp = Number(event?.time) > 0 ? Number(event.time) : at
   const seq = Number(event?.seq) > 0 ? Number(event.seq) : 0
-  const cardId = activeBucketId(store.read())
+  const cardId = activeBucketId(snapshot)
   await store.mutate((current) => {
     const record = current.sessions[header.id] ?? {
       sessionId: header.id,
       cardId,
+      im: true,
+      preset,
       lastMessageAt: 0,
       cursor: 0,
       pendingSeq: 0,
@@ -126,6 +177,13 @@ export function apply(ctx, config = {}) {
   }
   const store = createStore({ dir, logger })
   store.read()
+  // v1 → v2：内存里已经丢掉了旧会话记录，这里补写一次，让磁盘上的开发对话
+  // 也立刻消失（否则要等下一条 QQ 消息触发写入）。
+  if (store.needsPersist?.()) {
+    void store.mutate((snapshot) => snapshot).catch((error) => {
+      logger?.warn?.(`companion-mode: 迁移写回失败：${error?.message ?? error}`)
+    })
+  }
 
   const now = typeof config.now === 'function' ? config.now : Date.now
   const random = typeof config.random === 'function' ? config.random : Math.random
@@ -194,8 +252,13 @@ export function apply(ctx, config = {}) {
   })
 
   // ── 会话采集 ───────────────────────────────────────────────────────────────
+  // 只采伴侣预设的会话；`capturePresets` 允许 profile 侧改（例如预设被复制成别的 id）。
+  const capturePresets =
+    Array.isArray(config.capturePresets) && config.capturePresets.length > 0
+      ? config.capturePresets.map((value) => String(value))
+      : [...CAPTURE_PRESETS]
   const onSessionEvent = (session, event) => {
-    void recordSessionEvent({ store, session, event, at: now() }).catch((error) =>
+    void recordSessionEvent({ store, session, event, at: now(), presets: capturePresets }).catch((error) =>
       logger?.warn?.(`companion-mode: 会话记录写入失败：${error?.message ?? error}`),
     )
   }

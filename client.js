@@ -1081,6 +1081,23 @@ window.__ModuleLoader__.load({
           h('hr', { style: S.hr }),
           h(
             Field,
+            {
+              label: '采集范围',
+              hint:
+                '只采集「伴侣模式」预设的会话。默认再限定为 QQ 等 IM 入站会话：Web GUI / 桌面端发来的消息带 rpcId，一律不采集，所以调试插件、写代码的对话不会进入记忆。',
+            },
+            h(Select, {
+              value: analysis.scope,
+              options: [
+                { value: 'im', label: '仅 QQ / IM 会话（推荐）' },
+                { value: 'preset', label: '伴侣模式的所有会话（含 Web GUI）' },
+              ],
+              onChange: (scope) => run('analysis.set', { scope }),
+            }),
+          ),
+          h('hr', { style: S.hr }),
+          h(
+            Field,
             { label: '分析用模型', hint: '留空 = 跟随当前会话的默认模型。' },
             h(
               'div',

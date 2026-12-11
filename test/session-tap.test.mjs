@@ -2,7 +2,9 @@
  * 会话采集：用真实的 store + 合成的 session/event 验证
  *   - user/assistant 文本进入 transcript
  *   - 只有工具调用的 assistant 步骤也刷新 lastMessageAt（长轮次不误判空闲）
- *   - 子 agent 会话被忽略
+ *   - 采集范围：只认伴侣预设；默认只采 IM 入站会话（桌面端带 rpcId 的消息不采）
+ *   - `<system-reminder>` 机制块不进入 transcript
+ *   - 子 agent / 侧聊会话被忽略
  *   - 会话数量上限
  */
 import test from 'node:test'
@@ -21,12 +23,18 @@ function setup() {
   return { dir, store }
 }
 
-const session = (id = 's1', extra = {}) => ({ header: { id, origin: undefined, ...extra } })
+const session = (id = 's1', extra = {}) => ({ header: { id, origin: undefined, agentPreset: 'companion', ...extra } })
 const userEvent = (text, seq = 1, time = 1000) => ({
   type: 'user/message',
   seq,
   time,
-  data: { role: 'user', content: [{ type: 'text', text }] },
+  data: { role: 'user', content: [{ type: 'text', text }], source: { kind: 'user' } },
+})
+const desktopUserEvent = (text, seq = 1, time = 1000) => ({
+  type: 'user/message',
+  seq,
+  time,
+  data: { role: 'user', content: [{ type: 'text', text }], source: { kind: 'user', rpcId: 'rpc-1' } },
 })
 const assistantEvent = (text, seq = 2, time = 2000) => ({
   type: 'assistant/message',
@@ -143,4 +151,65 @@ test('会话记录跟随当前启用的人设卡', async () => {
   })
   await recordSessionEvent({ store, session: session(), event: userEvent('嗨'), at: 1 })
   assert.equal(store.read().sessions.s1.cardId, 'c1')
+})
+
+test('采集范围：非伴侣预设的会话一条都不采（开发会话不进入记忆）', async () => {
+  const { store } = setup()
+  const dev = session('dev', { agentPreset: 'standard' })
+  const first = await recordSessionEvent({ store, session: dev, event: userEvent('改一下插件', 1, 1000), at: 1 })
+  assert.equal(first.recorded, false)
+  await recordSessionEvent({ store, session: dev, event: assistantEvent('改好了', 2, 2000), at: 2 })
+  assert.deepEqual(Object.keys(store.read().sessions), [])
+  // 没有预设（headless 等）同样不采
+  const bare = await recordSessionEvent({ store, session: session('bare', { agentPreset: undefined }), event: userEvent('x'), at: 1 })
+  assert.equal(bare.recorded, false)
+})
+
+test('采集范围：默认只采 IM 入站会话，桌面端消息（带 rpcId）被跳过', async () => {
+  const { store } = setup()
+  const desktop = await recordSessionEvent({ store, session: session('d1'), event: desktopUserEvent('帮我调试', 1, 1000), at: 1 })
+  assert.equal(desktop.recorded, false)
+  await recordSessionEvent({ store, session: session('d1'), event: assistantEvent('好', 2, 2000), at: 2 })
+  assert.equal(store.read().sessions.d1, undefined, '桌面会话连 assistant 也不记')
+
+  // scope=preset 时桌面会话也采
+  await store.mutate((snapshot) => {
+    snapshot.ui.analysis.scope = 'preset'
+    return snapshot
+  })
+  await recordSessionEvent({ store, session: session('d1'), event: desktopUserEvent('帮我调试', 1, 1000), at: 1 })
+  assert.equal(store.read().sessions.d1.transcript, 'user: 帮我调试')
+})
+
+test('系统机制块（system-reminder）不进入 transcript，也不单独开窗', async () => {
+  const { store } = setup()
+  const onlyMechanism = await recordSessionEvent({
+    store,
+    session: session(),
+    event: userEvent('<system-reminder>\nCurrent working directory: /home/x\n</system-reminder>', 1, 1000),
+    at: 1,
+  })
+  assert.equal(onlyMechanism.recorded, false)
+  assert.equal(store.read().sessions.s1, undefined)
+
+  await recordSessionEvent({
+    store,
+    session: session(),
+    event: userEvent('在吗\n<system-reminder>\nTime sampled: 2026-12-11\n</system-reminder>', 2, 1000),
+    at: 1,
+  })
+  assert.equal(store.read().sessions.s1.transcript, 'user: 在吗')
+  assert.equal(store.read().sessions.s1.userCount, 1)
+})
+
+test('侧聊（origin=side）与子 agent 一样被忽略', async () => {
+  const { store } = setup()
+  const outcome = await recordSessionEvent({
+    store,
+    session: session('side1', { origin: 'side' }),
+    event: userEvent('旁白'),
+    at: 1,
+  })
+  assert.equal(outcome.recorded, false)
+  assert.equal(store.read().sessions.side1, undefined)
 })
