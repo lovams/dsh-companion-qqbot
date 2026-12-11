@@ -33,9 +33,9 @@ test('发布清单包含宿主入口、客户端入口与运行库', () => {
   assert.equal(manifest.dsh?.client?.platform, 'web')
 })
 
-test('包版本不低于 0.3.0（npm 上已有 0.3.0）', () => {
+test('包版本不低于 0.4.1（0.4.0 + 脚本适配器）', () => {
   const [major, minor, patch] = manifest.version.split('.').map(Number)
   assert.equal(major, 0)
-  assert.equal(minor, 3)
-  assert.ok(patch >= 1, `发布版本必须大于 0.3.0，当前 ${manifest.version}`)
+  assert.ok(minor > 4 || (minor === 4 && patch >= 1), `发布版本必须不低于 0.4.1，当前 ${manifest.version}`)
+  assert.ok(Number.isInteger(patch))
 })

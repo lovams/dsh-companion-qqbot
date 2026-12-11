@@ -5,6 +5,12 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { createStore, defaultStore, normalizeStore, resolveDataDir, STORE_FILE } from '../lib/store.js'
+import {
+  SCRIPT_CODE_MAX,
+  SCRIPT_TIMEOUT_DEFAULT_MS,
+  SCRIPT_TIMEOUT_MAX_MS,
+  SCRIPT_TIMEOUT_MIN_MS,
+} from '../lib/script-vendor.js'
 
 function tmpDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'companion-store-'))
@@ -48,6 +54,36 @@ test('沉默开关：缺省即勾选，写 false 后不会被改回', () => {
     true,
     '非布尔值回落默认值',
   )
+})
+
+test('脚本厂商归一化：kind / 名称 / 解释器 / 超时 / 代码上限', () => {
+  const normalized = normalizeStore({
+    ui: {
+      voice: {
+        vendors: [
+          {
+            id: 'v1',
+            kind: 'script',
+            name: '  本机  ',
+            script: { interpreter: '  /usr/bin/python3  ', timeoutMs: 100, code: 'print(1)' },
+          },
+          { id: 'v2', kind: 'weird', json: '{}' },
+          { id: 'v3', script: { timeoutMs: 999_999, code: 'x'.repeat(SCRIPT_CODE_MAX + 5) } },
+        ],
+      },
+    },
+  })
+  const [scripted, legacy, clamped] = normalized.ui.voice.vendors
+  assert.equal(scripted.kind, 'script')
+  assert.equal(scripted.name, '本机')
+  assert.equal(scripted.script.interpreter, '/usr/bin/python3')
+  assert.equal(scripted.script.timeoutMs, SCRIPT_TIMEOUT_MIN_MS)
+
+  assert.equal(legacy.kind, 'json', '未知 kind 按 JSON 兼容，不丢厂商')
+  assert.deepEqual(legacy.script, { interpreter: '', timeoutMs: SCRIPT_TIMEOUT_DEFAULT_MS, code: '' })
+
+  assert.equal(clamped.script.timeoutMs, SCRIPT_TIMEOUT_MAX_MS)
+  assert.equal(clamped.script.code.length, SCRIPT_CODE_MAX)
 })
 
 test('读写往返 + 跨实例（宿主/预设两个实例）可见', async () => {
@@ -98,7 +134,7 @@ test('非法值被规范化（手改文件不会崩）', () => {
     states: { c1: { affection: 99, broken: true, emotion: -5 } },
     memories: { c1: [{ id: 'm1', content: 'ok', createdAt: 1 }, { content: '没有 id' }] },
   })
-  assert.equal(normalized.version, 2)
+  assert.equal(normalized.version, 3)
   assert.equal(normalized.ui.activeCardId, null, '不存在的启用卡要回落')
   assert.equal(normalized.ui.voice.mode, 'default')
   assert.equal(normalized.ui.voice.toneDefault, 'chat', '缺失的语气默认值要补上')
@@ -109,13 +145,14 @@ test('非法值被规范化（手改文件不会崩）', () => {
   assert.equal(normalized.memories.c1.length, 1)
 })
 
-test('档位文案：老数据只有 5 档时保留，缺的 4/5 在读取时回落默认', () => {
+test('档位文案：老数据只有 5 档时搬到默认桶，缺的 4/5 在读取时回落默认', () => {
   const normalized = normalizeStore({
     states: { default: { affection: 4, tiers: { '-1': 'a', 0: 'b', 1: 'c', 2: 'd', 3: 'e' } } },
   })
   assert.equal(normalized.states.default.affection, 4)
-  assert.deepEqual(Object.keys(normalized.states.default.tiers).sort(), ['-1', '0', '1', '2', '3'])
-  assert.equal(normalizeStore({ states: { default: { tiers: {} } } }).states.default.tiers, null)
+  assert.deepEqual(Object.keys(normalized.ui.defaultTiers).sort(), ['-1', '0', '1', '2', '3'])
+  assert.equal(normalized.states.default.tiers, null, '状态里不再保留副本')
+  assert.equal(normalizeStore({ states: { default: { tiers: {} } } }).ui.defaultTiers, null)
 })
 
 test('人设卡超过 5 张时截断', () => {
@@ -164,7 +201,7 @@ test('采集范围默认值：缺省 im，非法值回落，preset 可保存', (
   assert.equal(normalizeStore({ ui: { analysis: { scope: 'preset' } } }).ui.analysis.scope, 'preset')
 })
 
-test('旧版本文件：needsPersist 为真，写回一次后变成 v2 且旧会话消失', async () => {
+test('旧版本文件：needsPersist 为真，写回一次后变成 v3 且旧会话消失', async () => {
   const dir = tmpDir()
   fs.writeFileSync(
     path.join(dir, STORE_FILE),
@@ -180,7 +217,7 @@ test('旧版本文件：needsPersist 为真，写回一次后变成 v2 且旧会
   await store.mutate((snapshot) => snapshot)
   assert.equal(store.needsPersist(), false)
   const onDisk = JSON.parse(fs.readFileSync(path.join(dir, STORE_FILE), 'utf8'))
-  assert.equal(onDisk.version, 2)
+  assert.equal(onDisk.version, 3)
   assert.deepEqual(onDisk.sessions, {}, '磁盘上的开发对话被清掉')
 })
 
@@ -197,4 +234,111 @@ test('mutate 串行：并发写入不丢更新', async () => {
   )
   const snapshot = store.read()
   for (let index = 0; index < 10; index += 1) assert.ok(snapshot.logs[`k${index}`], `缺少 k${index}`)
+})
+
+// ── v3：多用户隔离与复盘状态（0.4.0） ─────────────────────────────────────
+
+test('v3 默认值：reviews / ui.lastUserKey / meta.userIsolation', () => {
+  const normalized = normalizeStore({})
+  assert.equal(normalized.version, 3)
+  assert.deepEqual(normalized.reviews, {})
+  assert.equal(normalized.ui.lastUserKey, '')
+  assert.deepEqual(normalized.meta.userIsolation, { assignedTo: '', assignedAt: 0, at: 0 })
+})
+
+test('v3：复合桶键、会话 userKey、复盘状态都被保留', () => {
+  const QQ = 'qqbot:1905946485:c2c:582605D2E15E279BE9829FCFEB285B17'
+  const normalized = normalizeStore({
+    version: 3,
+    sessions: {
+      s1: { sessionId: 's1', cardId: 'default', userKey: QQ, im: true, lastMessageAt: 5 },
+    },
+    states: { [`${QQ}::default`]: { affection: 2, emotion: 1 } },
+    memories: { [`${QQ}::default`]: [{ id: 'm1', content: '对方喜欢猫', createdAt: 10 }] },
+    reviews: { [`${QQ}::default`]: { sinceReview: 49, reviewCount: 2, lastReviewOk: false } },
+  })
+  assert.equal(normalized.sessions.s1.userKey, QQ)
+  assert.equal(normalized.states[`${QQ}::default`].affection, 2)
+  assert.equal(normalized.memories[`${QQ}::default`][0].mergedFrom, 0)
+  assert.equal(normalized.reviews[`${QQ}::default`].sinceReview, 49)
+  assert.equal(normalized.reviews[`${QQ}::default`].reviewCount, 2)
+  assert.equal(normalized.reviews[`${QQ}::default`].lastReviewOk, false)
+})
+
+test('v2 → v3：已采集的 IM 会话不会被丢，裸卡片键继续属于本机桶', async () => {
+  const dir = tmpDir()
+  fs.writeFileSync(
+    path.join(dir, STORE_FILE),
+    JSON.stringify({
+      version: 2,
+      sessions: {
+        qq: {
+          sessionId: 'qq',
+          cardId: 'card_a',
+          im: true,
+          preset: 'companion',
+          transcript: 'user: 在吗\nassistant: 在的',
+          userCount: 1,
+          assistantCount: 1,
+        },
+      },
+      cards: [{ id: 'card_a', name: 'A', body: 'B' }],
+      states: { card_a: { affection: 1 } },
+      memories: { card_a: [{ id: 'm1', content: '旧记忆', createdAt: 1 }] },
+    }),
+    'utf8',
+  )
+  const store = createStore({ dir })
+  const snapshot = store.read()
+  assert.equal(snapshot.version, 3)
+  assert.equal(snapshot.sessions.qq.userKey, '', '旧记录没有 userKey；迁移模块之后再补')
+  assert.equal(snapshot.sessions.qq.transcript.includes('user: 在吗'), true)
+  assert.equal(snapshot.states.card_a.affection, 1)
+  assert.equal(snapshot.memories.card_a[0].content, '旧记忆')
+  assert.equal(store.needsPersist(), true)
+  await store.mutate((value) => value)
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, STORE_FILE), 'utf8')).version, 3)
+})
+
+test('存量记忆达到阈值时自动补一条待复盘进度（升级后整理一次）', () => {
+  const memories = Array.from({ length: 50 }, (_, index) => ({
+    id: `m${index}`,
+    content: `事实${index}`,
+    createdAt: index,
+  }))
+  const normalized = normalizeStore({ memories: { default: memories } })
+  assert.equal(normalized.reviews.default.sinceReview, 50)
+  // 已有显式进度时不被覆盖
+  const keep = normalizeStore({ memories: { default: memories }, reviews: { default: { sinceReview: 7 } } })
+  assert.equal(keep.reviews.default.sinceReview, 7)
+})
+
+test('档位文案迁移：states 里的旧 tiers 搬到卡片 / ui.defaultTiers，卡片是唯一存放处', () => {
+  const normalized = normalizeStore({
+    cards: [{ id: 'card_a', name: 'A', body: '' }],
+    ui: { activeCardId: 'card_a' },
+    states: {
+      default: { tiers: { 0: '默认旧文案' } },
+      card_a: { tiers: { 4: '卡片旧文案' } },
+    },
+  })
+  assert.equal(normalized.ui.defaultTiers[0], '默认旧文案')
+  assert.equal(normalized.cards[0].tiers[4], '卡片旧文案')
+  assert.equal(normalized.states.default.tiers, null, '状态里的副本迁移后要清掉')
+  assert.equal(normalized.states.card_a.tiers, null)
+
+  // 卡片自己已经有 tiers 时，state 里的旧值不覆盖它。
+  const keep = normalizeStore({
+    cards: [{ id: 'card_a', name: 'A', body: '', tiers: { 2: '新文案' } }],
+    states: { card_a: { tiers: { 2: '旧文案' } } },
+  })
+  assert.equal(keep.cards[0].tiers[2], '新文案')
+
+  // 0.4.0 开发期写进用户桶的 tiers 也会迁回卡片（取第一份非空）。
+  const composite = normalizeStore({
+    cards: [{ id: 'card_a', name: 'A', body: '' }],
+    states: { 'qqbot:1:c2c:X::card_a': { tiers: { 1: '用户桶文案' } } },
+  })
+  assert.equal(composite.cards[0].tiers[1], '用户桶文案')
+  assert.equal(normalizeStore({}).ui.defaultTiers, null)
 })

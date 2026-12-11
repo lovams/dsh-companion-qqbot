@@ -18,6 +18,9 @@ import {
 } from './lib/defaults.js'
 import { createAnalyzer } from './lib/analyzer.js'
 import { createBridge } from './lib/bridge.js'
+import { normalizeUserKey } from './lib/buckets.js'
+import { createUserResolver } from './lib/identity.js'
+import { migrateLegacyUsers } from './lib/migrate.js'
 import { runTick } from './lib/scheduler.js'
 import { createStore, resolveDataDir } from './lib/store.js'
 import { createTtsEngine, keyChain } from './lib/tts.js'
@@ -88,6 +91,7 @@ export function appendTranscript(transcript, role, text) {
  *   分析成功应用后清零，下一条用户消息重新开窗。
  * - 只有真正带文本的消息才追加进 `transcript`；纯机制消息（`<system-reminder>`、
  *   纯图片）不建记录、不开窗。
+ * - `userKey` 是会话所属的 QQ 对端（由 `lib/identity.js` 解析）；不传时记为本机桶。
  * @returns {Promise<{recorded: boolean, role?: string}>}
  */
 export async function recordSessionEvent({
@@ -98,6 +102,7 @@ export async function recordSessionEvent({
   maxSessions = MAX_SESSIONS,
   presets = CAPTURE_PRESETS,
   scope = undefined,
+  userKey = undefined,
 }) {
   const header = session?.header
   if (!header?.id) return { recorded: false }
@@ -126,10 +131,12 @@ export async function recordSessionEvent({
   const timestamp = Number(event?.time) > 0 ? Number(event.time) : at
   const seq = Number(event?.seq) > 0 ? Number(event.seq) : 0
   const cardId = activeBucketId(snapshot)
+  const owner = normalizeUserKey(userKey)
   await store.mutate((current) => {
     const record = current.sessions[header.id] ?? {
       sessionId: header.id,
       cardId,
+      userKey: owner,
       im: true,
       preset,
       lastMessageAt: 0,
@@ -144,6 +151,7 @@ export async function recordSessionEvent({
       nextAttemptAt: 0,
     }
     record.cardId = cardId
+    record.userKey = owner
     record.lastMessageAt = timestamp
     record.pendingSeq = Math.max(record.pendingSeq, seq)
     if (!record.windowStartedAt && role === 'user') record.windowStartedAt = timestamp
@@ -167,7 +175,7 @@ export async function recordSessionEvent({
   return { recorded: true, role }
 }
 
-export function apply(ctx, config = {}) {
+export async function apply(ctx, config = {}) {
   const dir = resolveDataDir(config)
   let logger
   try {
@@ -183,6 +191,33 @@ export function apply(ctx, config = {}) {
     void store.mutate((snapshot) => snapshot).catch((error) => {
       logger?.warn?.(`companion-mode: 迁移写回失败：${error?.message ?? error}`)
     })
+  }
+
+  // ── 多用户身份 ────────────────────────────────────────────────────────────
+  // 只读 qqbot 的 model-prefs.json；解析不到就回落到本机桶，行为与旧版一致。
+  const resolver = createUserResolver({
+    config,
+    home: typeof config.home === 'string' ? config.home : undefined,
+    logger,
+  })
+  try {
+    await migrateLegacyUsers({ store, resolver, logger })
+  } catch (error) {
+    logger?.warn?.(`companion-mode: 用户迁移失败：${error?.message ?? error}`)
+  }
+  // 显式关闭隔离后，旧会话记录里的 QQ userKey 也要收回本机桶；否则分析仍会
+  // 按旧身份落桶，与「关掉隔离」的预期不一致。重新打开时迁移会再从 prefs 补回。
+  if (!resolver.enabled) {
+    try {
+      await store.mutate((snapshot) => {
+        for (const record of Object.values(snapshot.sessions ?? {})) {
+          if (record.userKey !== 'local') record.userKey = 'local'
+        }
+        return snapshot
+      })
+    } catch (error) {
+      logger?.warn?.(`companion-mode: 关闭隔离时重置会话身份失败：${error?.message ?? error}`)
+    }
   }
 
   const now = typeof config.now === 'function' ? config.now : Date.now
@@ -241,6 +276,8 @@ export function apply(ctx, config = {}) {
     store,
     dir,
     engine,
+    analyzer,
+    resolver,
     now,
     random,
     logger,
@@ -258,9 +295,18 @@ export function apply(ctx, config = {}) {
       ? config.capturePresets.map((value) => String(value))
       : [...CAPTURE_PRESETS]
   const onSessionEvent = (session, event) => {
-    void recordSessionEvent({ store, session, event, at: now(), presets: capturePresets }).catch((error) =>
-      logger?.warn?.(`companion-mode: 会话记录写入失败：${error?.message ?? error}`),
-    )
+    const sessionId = session?.header?.id
+    const resolved =
+      (sessionId ? resolver.resolveSessionUser(sessionId) : undefined) ??
+      (sessionId ? store.read()?.sessions?.[sessionId]?.userKey : undefined)
+    void recordSessionEvent({
+      store,
+      session,
+      event,
+      at: now(),
+      presets: capturePresets,
+      userKey: resolved,
+    }).catch((error) => logger?.warn?.(`companion-mode: 会话记录写入失败：${error?.message ?? error}`))
   }
 
   ctx.effect(() => {
@@ -276,10 +322,19 @@ export function apply(ctx, config = {}) {
     if (ticking) return
     ticking = true
     try {
+      // qqbot 的映射文件可能在本插件启动后才出现（第一次收到 QQ 消息时）：
+      // 未完成旧数据归属时每个 tick 重试一次，成功后会写入 meta 标记。
+      if (!store.read()?.meta?.userIsolation?.assignedAt) {
+        try {
+          await migrateLegacyUsers({ store, resolver, logger })
+        } catch (error) {
+          logger?.warn?.(`companion-mode: 用户迁移重试失败：${error?.message ?? error}`)
+        }
+      }
       const outcome = await runTick({ store, analyzer, now, random, analyzeAfterMs, logger })
-      if (outcome.due > 0 || outcome.applied > 0) {
+      if (outcome.due > 0 || outcome.applied > 0 || outcome.reviewDue > 0) {
         logger?.info?.(
-          `companion-mode: 分析扫描 到期=${outcome.due} 应用=${outcome.applied} 跳过=${outcome.skipped} 情绪重掷=${outcome.rerolled}`,
+          `companion-mode: 分析扫描 到期=${outcome.due} 应用=${outcome.applied} 跳过=${outcome.skipped} 情绪重掷=${outcome.rerolled} 复盘=${outcome.reviewApplied}/${outcome.reviewDue}`,
         )
       }
     } catch (error) {
@@ -325,6 +380,9 @@ export function apply(ctx, config = {}) {
   })
 
   logger?.info?.(`companion-mode: 数据目录 ${dir}`)
+  logger?.info?.(
+    `companion-mode: 多用户隔离 ${resolver.enabled ? '开启' : '关闭'}（qqbot 数据 ${resolver.dataDir}，已识别 ${resolver.listUsers().length} 个用户）`,
+  )
 }
 
 export default { name, inject, apply }

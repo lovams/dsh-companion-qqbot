@@ -11,6 +11,7 @@ import {
   SECTION_ORDER,
   buildMemoryBlock,
   activeBucketId,
+  activeBucketIdForUser,
 } from '../lib/prompt.js'
 import {
   BREVITY_RULES,
@@ -301,4 +302,67 @@ test('表情包块位置：记忆之后、规则之前', () => {
   const stickerAt = text.indexOf('## 表情包')
   const rulesAt = text.indexOf('## 关系与表达的堆叠规则')
   assert.ok(memoryAt >= 0 && stickerAt > memoryAt && rulesAt > stickerAt, `顺序错误：${memoryAt}/${stickerAt}/${rulesAt}`)
+})
+// ── 多用户（0.4.0） ─────────────────────────────────────────────────────────
+
+test('多用户：同一人设卡下，不同 userKey 取到各自的状态与记忆', () => {
+  const QQ = 'qqbot:1905946485:c2c:582605D2E15E279BE9829FCFEB285B17'
+  const snapshot = normalizeStore({
+    cards: [{ id: 'c1', name: '小满', body: '你是小满。', createdAt: 1, updatedAt: 1 }],
+    ui: { activeCardId: 'c1' },
+    states: {
+      c1: { affection: 0, broken: false, emotion: 2, dayKey: '2026-12-11', tiers: null },
+      [`${QQ}::c1`]: { affection: 4, broken: false, emotion: 0, dayKey: '2026-12-11', tiers: null },
+    },
+    memories: {
+      c1: [{ id: 'l1', card: 'c1', content: '本机桶的记忆', createdAt: 1 }],
+      [`${QQ}::c1`]: [{ id: 'q1', card: 'c1', content: 'QQ 用户的记忆', createdAt: 2 }],
+    },
+  })
+
+  assert.equal(activeBucketIdForUser(snapshot), 'c1')
+  assert.equal(activeBucketIdForUser(snapshot, QQ), `${QQ}::c1`)
+
+  const local = buildPromptText(snapshot)
+  assert.ok(local.includes('本机桶的记忆'))
+  assert.equal(local.includes('QQ 用户的记忆'), false)
+
+  const qq = buildPromptText(snapshot, { userKey: QQ })
+  assert.ok(qq.includes('QQ 用户的记忆'))
+  assert.equal(qq.includes('本机桶的记忆'), false)
+  assert.ok(qq.includes('好感度：4'))
+  assert.ok(qq.includes('已确认恋人'), '4 档要显示恋人关系')
+  assert.equal(local.includes('好感度：4'), false)
+})
+
+test('多用户：卡片被删后回落到同一用户的默认桶，不串到本机', () => {
+  const QQ = 'qqbot:1905946485:c2c:582605D2E15E279BE9829FCFEB285B17'
+  const snapshot = normalizeStore({
+    ui: { activeCardId: null },
+    states: {
+      default: { affection: 1, broken: false, emotion: 2, dayKey: '', tiers: null },
+      [`${QQ}::default`]: { affection: -1, broken: true, emotion: 1, dayKey: '', tiers: null },
+    },
+  })
+  const qq = buildPromptText(snapshot, { userKey: QQ })
+  assert.ok(qq.includes('关系：已破裂'))
+  const local = buildPromptText(snapshot)
+  assert.equal(local.includes('关系：已破裂'), false)
+})
+
+test('档位文案：存在卡片上，同一张卡下不同用户看到同一份', () => {
+  const QQ = 'qqbot:1905946485:c2c:582605D2E15E279BE9829FCFEB285B17'
+  const snapshot = normalizeStore({
+    cards: [{ id: 'c1', name: '小满', body: '你是小满。', tiers: { 4: '共享的相恋文案' } }],
+    ui: { activeCardId: 'c1' },
+    states: {
+      c1: { affection: 4, broken: false, emotion: 2, dayKey: '', tiers: null },
+      [`${QQ}::c1`]: { affection: 4, broken: false, emotion: 2, dayKey: '', tiers: null },
+    },
+  })
+  for (const options of [undefined, { userKey: QQ }]) {
+    const text = buildPromptText(snapshot, options)
+    assert.ok(text.includes('共享的相恋文案'), '所有用户都要看到卡片上的文案')
+    assert.equal(text.includes('亲近信任'), false, '不能再回落到默认文案')
+  }
 })

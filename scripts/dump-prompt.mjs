@@ -16,6 +16,8 @@
  *   node scripts/dump-prompt.mjs --all           # 上面全部
  *   node scripts/dump-prompt.mjs --data-dir D:\x # 换一份数据目录（默认 $DSH_HOME/companion-mode）
  *   node scripts/dump-prompt.mjs --roll 0.5      # 指定本轮沉默骰子（默认 0.99 = 不命中加强句）
+ *   node scripts/dump-prompt.mjs --user qqbot:…  # 按某个 QQ 用户的数据桶组装（默认本机桶）
+ *   node scripts/dump-prompt.mjs --review        # 记忆复盘请求的系统提示词 + user 消息骨架
  *
  * 只读：`--tools` 会在临时目录挂一次插件的 `apply()`，不碰真实数据。
  */
@@ -25,16 +27,27 @@ import path from 'node:path'
 
 import { apply as applyAgentPlugin } from '../agent.js'
 import { buildAnalysisMessages } from '../lib/analyzer.js'
-import { ANALYSIS_SYSTEM_PROMPT } from '../lib/defaults.js'
+import { ANALYSIS_SYSTEM_PROMPT, MEMORY_REVIEW_SYSTEM_PROMPT } from '../lib/defaults.js'
+import { buildMemoryReviewMessages } from '../lib/memory-review.js'
 import { buildPromptSections, buildPromptText } from '../lib/prompt.js'
 import { createStore, resolveDataDir } from '../lib/store.js'
 
 function parseArgs(argv) {
-  const options = { dataDir: '', roll: 0.99, sections: false, analysis: false, tools: false, all: false }
+  const options = {
+    dataDir: '',
+    userKey: '',
+    roll: 0.99,
+    sections: false,
+    analysis: false,
+    review: false,
+    tools: false,
+    all: false,
+  }
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index]
     if (arg === '--sections') options.sections = true
     else if (arg === '--analysis') options.analysis = true
+    else if (arg === '--review') options.review = true
     else if (arg === '--tools') options.tools = true
     else if (arg === '--all') options.all = true
     else if (arg === '--data-dir') {
@@ -43,6 +56,9 @@ function parseArgs(argv) {
     } else if (arg === '--roll') {
       const value = Number(argv[index + 1])
       options.roll = Number.isFinite(value) ? value : options.roll
+      index += 1
+    } else if (arg === '--user') {
+      options.userKey = String(argv[index + 1] ?? '')
       index += 1
     } else if (arg === '--help' || arg === '-h') {
       options.help = true
@@ -55,6 +71,7 @@ const options = parseArgs(process.argv.slice(2))
 if (options.all) {
   options.sections = true
   options.analysis = true
+  options.review = true
   options.tools = true
 }
 if (options.help) {
@@ -66,7 +83,7 @@ const dir = options.dataDir ? path.resolve(options.dataDir) : resolveDataDir()
 process.stderr.write(`# 数据目录：${dir}\n`)
 
 const snapshot = createStore({ dir }).read()
-const promptOptions = { silenceRoll: options.roll }
+const promptOptions = { silenceRoll: options.roll, userKey: options.userKey || undefined }
 
 if (options.sections) {
   for (const section of buildPromptSections(snapshot, promptOptions)) {
@@ -75,7 +92,7 @@ if (options.sections) {
   }
   const total = Buffer.byteLength(buildPromptText(snapshot, promptOptions), 'utf8')
   process.stderr.write(`# 合计 ${total} 字节（空段落不输出，段间两个换行）\n`)
-} else if (!options.analysis && !options.tools) {
+} else if (!options.analysis && !options.review && !options.tools) {
   process.stdout.write(`${buildPromptText(snapshot, promptOptions)}\n`)
 }
 
@@ -89,6 +106,20 @@ if (options.analysis) {
     cardName: '<人设卡名称>',
     state: { affection: 0, emotion: 2, broken: false },
     memories: [{ id: 'm1', content: '<既有长期记忆>' }],
+  })
+  process.stdout.write(`${sample.map((message) => message.content.map((part) => part.text).join('')).join('\n---\n')}\n`)
+}
+
+if (options.review) {
+  process.stdout.write('\n===== 记忆复盘 · 系统提示词 =====\n')
+  process.stdout.write(`${MEMORY_REVIEW_SYSTEM_PROMPT}\n`)
+  process.stdout.write('\n===== 记忆复盘 · user 消息骨架（占位符代表真实取值）=====\n')
+  const sample = buildMemoryReviewMessages({
+    cardName: '<人设卡名称>',
+    memories: [
+      { content: '<既有长期记忆 m1>' },
+      { content: '<既有长期记忆 m2>' },
+    ],
   })
   process.stdout.write(`${sample.map((message) => message.content.map((part) => part.text).join('')).join('\n---\n')}\n`)
 }

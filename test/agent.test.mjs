@@ -418,3 +418,84 @@ test('时间戳：timeStamp:false 完全关掉；reject 决定原样放行', asy
   const rejected = { kind: 'reject', reason: 'blocked' }
   assert.equal(await handler({ messages: [message] }, async () => rejected), rejected)
 })
+
+// ── 多用户（0.4.0） ─────────────────────────────────────────────────────────
+
+test('提示词片段：按 context.session 解析 qqbot 用户，取该用户的状态与记忆', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-agent-user-'))
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-agent-home-'))
+  const qqDir = path.join(home, '.dsh-qqbot')
+  fs.mkdirSync(qqDir, { recursive: true })
+  const QQ = 'qqbot:1905946485:c2c:582605D2E15E279BE9829FCFEB285B17'
+  fs.writeFileSync(
+    path.join(qqDir, 'model-prefs.json'),
+    JSON.stringify({ sessionIds: { [QQ]: 'session-qq' } }),
+    'utf8',
+  )
+
+  const mounted = mount(dir, { home })
+  const store = createStore({ dir })
+  await store.mutate((snapshot) => {
+    snapshot.cards = [{ id: 'c1', name: '小满', body: '你是小满。', createdAt: 1, updatedAt: 1 }]
+    snapshot.ui.activeCardId = 'c1'
+    snapshot.states.c1 = { affection: 0, broken: false, emotion: 2, dayKey: '2026-12-11', tiers: null }
+    snapshot.states[`${QQ}::c1`] = { affection: 4, broken: false, emotion: 0, dayKey: '2026-12-11', tiers: null }
+    snapshot.memories.c1 = [{ id: 'l1', card: 'c1', content: '本机记忆', createdAt: 1 }]
+    snapshot.memories[`${QQ}::c1`] = [{ id: 'q1', card: 'c1', content: 'QQ 记忆', createdAt: 2 }]
+    return snapshot
+  })
+
+  const section = mounted.sections[0]
+  const qqText = section.text({ session: { id: 'session-qq' } })
+  assert.ok(qqText.includes('QQ 记忆'))
+  assert.equal(qqText.includes('本机记忆'), false)
+  assert.ok(qqText.includes('好感度：4'))
+
+  const localText = section.text({ session: { id: 'session-unknown' } })
+  assert.ok(localText.includes('本机记忆'))
+  assert.equal(localText.includes('QQ 记忆'), false)
+
+  // 没有 session（少数宿主内部组装路径）也不能抛错。
+  assert.ok(section.text().includes('本机记忆'))
+})
+
+test('提示词片段：store 里的 userKey 作为映射文件缺失时的兜底', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-agent-fallback-'))
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-agent-fallback-home-'))
+  const QQ = 'qqbot:1905946485:group:ABCDEF'
+  mount(dir, { home })
+  const store = createStore({ dir })
+  await store.mutate((snapshot) => {
+    snapshot.sessions.s1 = { sessionId: 's1', cardId: 'default', userKey: QQ, im: true, lastMessageAt: 1 }
+    snapshot.states[`${QQ}::default`] = { affection: 5, broken: false, emotion: 3, dayKey: '', tiers: null }
+    return snapshot
+  })
+  const mounted = mount(dir, { home })
+  const text = mounted.sections[0].text({ session: { id: 's1' } })
+  assert.ok(text.includes('好感度：5'))
+  assert.ok(text.includes('热恋'))
+})
+
+test('提示词片段：老宿主不传 context.session 时，用 agent/created 绑定会话兜底', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-agent-bound-'))
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-agent-bound-home-'))
+  const qqDir = path.join(home, '.dsh-qqbot')
+  fs.mkdirSync(qqDir, { recursive: true })
+  const QQ = 'qqbot:1905946485:c2c:582605D2E15E279BE9829FCFEB285B17'
+  fs.writeFileSync(path.join(qqDir, 'model-prefs.json'), JSON.stringify({ sessionIds: { [QQ]: 'session-bound' } }), 'utf8')
+
+  const mounted = mount(dir, { home })
+  const store = createStore({ dir })
+  await store.mutate((snapshot) => {
+    snapshot.states[`${QQ}::default`] = { affection: 2, broken: false, emotion: 1, dayKey: '', tiers: null }
+    snapshot.memories[`${QQ}::default`] = [{ id: 'q1', content: '被绑定会话的记忆', createdAt: 1 }]
+    return snapshot
+  })
+  const created = mounted.listeners.find((entry) => entry.event === 'agent/created')
+  assert.ok(created, '预设插件必须监听 agent/created 作为兜底')
+  created.handler({ agent: { session: { id: 'session-bound' } } })
+
+  const text = mounted.sections[0].text()
+  assert.ok(text.includes('被绑定会话的记忆'))
+  assert.ok(text.includes('好感度：2'))
+})

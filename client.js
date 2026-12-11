@@ -172,12 +172,12 @@ window.__ModuleLoader__.load({
       })
     }
 
-    function TextArea({ value, onChange, placeholder, rows }) {
+    function TextArea({ value, onChange, placeholder, rows, style }) {
       return h('textarea', {
         value: value ?? '',
         placeholder,
         rows,
-        style: S.textarea,
+        style: { ...S.textarea, ...(style ?? {}) },
         onChange: (event) => onChange?.(event.target.value),
       })
     }
@@ -355,7 +355,11 @@ window.__ModuleLoader__.load({
     }
 
     // ── 状态 ────────────────────────────────────────────────────────────────
-    function StateTab({ view, run, busy }) {
+    function StateTab({ view, run, busy, userKey, onSelectUser }) {
+      const users = view.users ?? []
+      const selectedUserKey = userKey ?? view.selectedUserKey ?? users[0]?.userKey ?? 'local'
+      const selectedUser = users.find((entry) => entry.userKey === selectedUserKey) ?? view.selectedUser ?? {}
+      const isolation = view.isolation ?? {}
       const [selected, setSelected] = useState(view.buckets?.[0]?.id ?? 'default')
       const bucket = (view.buckets ?? []).find((entry) => entry.id === selected) ?? view.buckets?.[0]
       const [tiers, setTiers] = useState(null)
@@ -369,6 +373,45 @@ window.__ModuleLoader__.load({
       return h(
         'div',
         { style: { display: 'flex', flexDirection: 'column', gap: 12 } },
+        h(
+          'div',
+          { style: S.panel },
+          h(
+            'div',
+            { style: S.row },
+            h('h4', { style: S.panelTitle }, '数据用户'),
+            h(
+              'div',
+              { style: { maxWidth: 320 } },
+              h(Select, {
+                value: selectedUserKey,
+                onChange: (next) => onSelectUser?.(next),
+                options: users.map((entry) => ({
+                  value: entry.userKey,
+                  label: `${entry.label}${entry.sessionCount ? ` · ${entry.sessionCount} 个会话` : ''}${
+                    entry.lastActiveText && entry.lastActiveText !== '—' ? ` · 最近 ${entry.lastActiveText}` : ''
+                  }`,
+                })),
+              }),
+            ),
+            h('div', { style: { flex: 1 } }),
+            h(
+              'span',
+              { style: S.badge(selectedUser.isLocal ? undefined : isolation.enabled === false ? undefined : 'success') },
+              selectedUser.isLocal ? '本机桶' : isolation.enabled === false ? '旧用户桶（未合并）' : '已隔离',
+            ),
+          ),
+          h('p', { style: S.hint }, isolation.note ?? '私聊按 QQ 用户隔离；群聊按群隔离。'),
+          h(
+            'p',
+            { style: S.hint },
+            isolation.enabled === false
+              ? '配置里关闭了多用户隔离：所有会话共用本机桶，行为与 0.3.x 相同。旧用户的数据桶不会自动合并，仍可在上面的下拉框里切换查看或清理。'
+              : isolation.available === false
+                ? `未读到 qqbot 的会话映射（${isolation.qqbotDataDir || '~/.dsh-qqbot'}/model-prefs.json）：当前只显示本机桶。收到第一条 QQ 消息后会出现对应的用户。`
+                : `每个人设卡的状态、情绪、长期记忆与复盘进度都按用户分开存放；人设卡本身（正文、档位文案）仍是全局共享的。`,
+          ),
+        ),
         h(
           'div',
           { style: S.panel },
@@ -409,14 +452,14 @@ window.__ModuleLoader__.load({
           h(
             'div',
             { style: S.row },
-            Btn({ kind: 'ghost', disabled: busy, onClick: () => run('state.affection', { cardId: bucket.id, delta: 1 }), children: '好感 +1' }),
-            Btn({ kind: 'ghost', disabled: busy, onClick: () => run('state.affection', { cardId: bucket.id, delta: -1 }), children: '好感 -1' }),
-            Btn({ kind: 'ghost', disabled: busy, onClick: () => run('state.emotion', { cardId: bucket.id, delta: 1 }), children: '情绪 +1' }),
-            Btn({ kind: 'ghost', disabled: busy, onClick: () => run('state.emotion', { cardId: bucket.id, delta: -1 }), children: '情绪 -1' }),
+            Btn({ kind: 'ghost', disabled: busy, onClick: () => run('state.affection', { bucketId: bucket.id, delta: 1 }), children: '好感 +1' }),
+            Btn({ kind: 'ghost', disabled: busy, onClick: () => run('state.affection', { bucketId: bucket.id, delta: -1 }), children: '好感 -1' }),
+            Btn({ kind: 'ghost', disabled: busy, onClick: () => run('state.emotion', { bucketId: bucket.id, delta: 1 }), children: '情绪 +1' }),
+            Btn({ kind: 'ghost', disabled: busy, onClick: () => run('state.emotion', { bucketId: bucket.id, delta: -1 }), children: '情绪 -1' }),
             Btn({
               kind: 'danger',
               disabled: busy || !bucket.state.broken,
-              onClick: () => run('state.healBroken', { cardId: bucket.id }),
+              onClick: () => run('state.healBroken', { bucketId: bucket.id }),
               children: '解除破裂',
             }),
           ),
@@ -435,7 +478,7 @@ window.__ModuleLoader__.load({
           'div',
           { style: S.panel },
           h('h4', { style: S.panelTitle }, '好感档位文案'),
-          h('p', { style: S.hint }, '这七段文字会直接进入系统提示词，控制该档位的距离与语气；改动下一次请求即生效。'),
+          h('p', { style: S.hint }, '这七段文字会直接进入系统提示词，控制该档位的距离与语气；它属于这张人设卡，所有用户共享同一份。改动下一次请求即生效。'),
           tiers
             ? h(
                 'div',
@@ -451,8 +494,8 @@ window.__ModuleLoader__.load({
                 h(
                   'div',
                   { style: S.row },
-                  Btn({ kind: 'primary', disabled: busy, onClick: () => run('state.setTiers', { cardId: bucket.id, tiers }), children: '保存档位文案' }),
-                  Btn({ kind: 'ghost', disabled: busy, onClick: () => run('state.resetTiers', { cardId: bucket.id }), children: '恢复默认' }),
+                  Btn({ kind: 'primary', disabled: busy, onClick: () => run('state.setTiers', { cardId: bucket.cardId, tiers }), children: '保存档位文案' }),
+                  Btn({ kind: 'ghost', disabled: busy, onClick: () => run('state.resetTiers', { cardId: bucket.cardId }), children: '恢复默认' }),
                 ),
               )
             : null,
@@ -470,7 +513,7 @@ window.__ModuleLoader__.load({
               disabled: busy || bucket.memories.length === 0,
               onClick: () => {
                 if (!window.confirm(`清空「${bucket.name}」的全部长期记忆？`)) return
-                void run('memory.clear', { cardId: bucket.id })
+                void run('memory.clear', { bucketId: bucket.id })
               },
               children: '清空',
             }),
@@ -485,12 +528,18 @@ window.__ModuleLoader__.load({
                     'div',
                     { key: memory.id, style: { ...S.row, alignItems: 'flex-start', gap: 6 } },
                     h('span', { style: { ...S.hint, minWidth: 92 } }, memory.createdAtText),
-                    h('span', { style: { flex: 1 } }, memory.content),
-                    Btn({ kind: 'link', onClick: () => run('memory.delete', { cardId: bucket.id, id: memory.id }), children: '删除' }),
+                    h(
+                      'span',
+                      { style: { flex: 1 } },
+                      memory.content,
+                      memory.mergedFrom > 1 ? h('span', { style: { ...S.hint, marginLeft: 6 } }, `（合并 ${memory.mergedFrom} 条）`) : null,
+                    ),
+                    Btn({ kind: 'link', onClick: () => run('memory.delete', { bucketId: bucket.id, id: memory.id }), children: '删除' }),
                   ),
                 ),
               ),
         ),
+        h(MemoryReviewPanel, { view, bucket, run, busy }),
         h(
           'div',
           { style: S.panel },
@@ -517,6 +566,70 @@ window.__ModuleLoader__.load({
                   ),
                 ),
               ),
+        ),
+      )
+    }
+
+    /**
+     * 记忆复盘面板：自动触发进度 + 最近一次结果 + 手动「立即复盘」。
+     *
+     * 复盘是独立的模型请求，只带记忆列表（不带对话原文）；失败会退避重试，
+     * 这里如实显示原因，不把「没生效」伪装成成功。
+     */
+    function MemoryReviewPanel({ view, bucket, run, busy }) {
+      const review = bucket.review ?? {}
+      const threshold = review.threshold ?? view.reviewThreshold ?? 50
+      const since = review.sinceReview ?? 0
+      const pending = review.pending === true
+      const hasHistory = (review.lastReviewAt ?? 0) > 0
+      const status = !hasHistory
+        ? `尚未复盘：已积累 ${since} / ${threshold} 条新记忆。`
+        : `最近一次 ${review.lastReviewAtText}：${review.lastBefore} → ${review.lastAfter} 条；删除 ${review.lastDropped} 条、合并 ${review.lastMerged} 组（压缩掉 ${review.lastCompressed} 条）。`
+      return h(
+        'div',
+        { style: S.panel },
+        h(
+          'div',
+          { style: S.row },
+          h('h4', { style: S.panelTitle }, '记忆复盘'),
+          h('div', { style: { flex: 1 } }),
+          h('span', { style: S.badge(pending ? 'danger' : undefined) }, pending ? '待复盘' : `已积累 ${since} / ${threshold}`),
+        ),
+        h(
+          'p',
+          { style: S.hint },
+          '每新增 50 条长期记忆自动复盘一次：留下长期有用、令人印象深刻的内容；压缩重复与啰嗦的条目；删除临时行为与平淡小事。复盘只把记忆列表发给模型，不带对话原文。',
+        ),
+        h('p', { style: S.hint }, status),
+        review.lastReviewOk === false && review.lastReviewReason
+          ? h('p', { style: S.error }, `上次复盘未生效：${review.lastReviewReason}`)
+          : null,
+        review.nextAttemptAtText ? h('p', { style: S.hint }, `失败后会退避到 ${review.nextAttemptAtText} 再自动重试。`) : null,
+        h(
+          'div',
+          { style: S.row },
+          Btn({
+            kind: 'primary',
+            disabled: busy || bucket.memories.length === 0,
+            onClick: () => {
+              // 复盘一次最多移除 80%：大桶手动触发前确认一次，避免误点后删掉太多。
+              if (
+                bucket.memories.length > 20 &&
+                !window.confirm(
+                  `即将复盘 ${bucket.memories.length} 条记忆：模型可能删除最多 80%，且清单里没有「撤销」。确定继续？`,
+                )
+              ) {
+                return
+              }
+              void run('memory.review', { bucketId: bucket.id })
+            },
+            children: '立即复盘',
+          }),
+          h(
+            'span',
+            { style: S.hint },
+            `成功 ${review.reviewCount ?? 0} 次${review.failCount ? ` · 失败 ${review.failCount} 次` : ''}`,
+          ),
         ),
       )
     }
@@ -692,6 +805,46 @@ window.__ModuleLoader__.load({
     }
 
     // ── 语音 ────────────────────────────────────────────────────────────────
+    /** 解释器 → 语言类别（只用于选项显示与模板选择）。 */
+    function interpreterKindOf(interpreter) {
+      const base =
+        String(interpreter ?? '')
+          .trim()
+          .replace(/^["']|["']$/g, '')
+          .split(/[\\/]/)
+          .pop()
+          ?.toLowerCase() ?? ''
+      if (/^python(\d+(\.\d+)?)?(\.exe)?$/.test(base) || /^py(\.exe)?$/.test(base)) return 'python'
+      if (/^node(js)?(\.exe)?$/.test(base)) return 'node'
+      if (/^(bash|sh)(\.exe)?$/.test(base)) return 'bash'
+      return 'other'
+    }
+
+    function scriptExtOf(interpreter) {
+      const kind = interpreterKindOf(interpreter)
+      if (kind === 'python') return 'py'
+      if (kind === 'node') return 'mjs'
+      if (kind === 'bash') return 'sh'
+      return 'txt'
+    }
+
+    /** 厂商 → 设置页草稿（JSON / 脚本两套字段放在一起，切换类型不丢内容）。 */
+    function vendorDraftOf(vendor, voice) {
+      return {
+        id: vendor?.id ?? '',
+        kind: vendor?.kind === 'script' ? 'script' : 'json',
+        name: vendor?.name ?? '',
+        json: vendor?.json ?? '',
+        voiceName: vendor?.voiceName ?? '',
+        interpreter: vendor?.script?.interpreter ?? '',
+        timeoutSec: Math.max(
+          1,
+          Math.round((vendor?.script?.timeoutMs ?? voice?.scriptTimeout?.defaultMs ?? 60000) / 1000),
+        ),
+        code: vendor?.script?.code ?? '',
+      }
+    }
+
     function VoiceTab({ view, run, busy }) {
       const voice = view.voice
       const [voiceName, setVoiceName] = useState(voice.voiceName ?? '')
@@ -708,21 +861,111 @@ window.__ModuleLoader__.load({
       // 自定义厂商是一个列表：当前选中的脚本对应哪一家，就从这里取。
       const isVendor = script?.protocol === 'vendor'
       const currentVendor = vendors.find((entry) => entry.id === script?.vendorId)
-      const [vendorDraft, setVendorDraft] = useState({
-        id: currentVendor?.id ?? '',
-        json: currentVendor?.json ?? '',
-        voiceName: currentVendor?.voiceName ?? '',
-      })
+      const [vendorDraft, setVendorDraft] = useState(vendorDraftOf(currentVendor, voice))
+      const [probe, setProbe] = useState(null)
+      const [testError, setTestError] = useState('')
+      const [importPath, setImportPath] = useState('')
+      const draftKind = vendorDraft.kind === 'script' ? 'script' : 'json'
+      const interpreters = voice.interpreters ?? []
+      const knownInterpreter = interpreters.find(
+        (entry) => entry.path === vendorDraft.interpreter || entry.name === vendorDraft.interpreter,
+      )
+      const draftScriptPath =
+        currentVendor?.scriptPath && currentVendor.interpreter === vendorDraft.interpreter
+          ? currentVendor.scriptPath
+          : `${view.dataDir}/scripts/${vendorDraft.id}.${scriptExtOf(vendorDraft.interpreter)}`
       useEffect(() => {
         setVoiceName(voice.voiceName ?? '')
       }, [voice.voiceName, voice.script, voice.mode])
       // 只在切换厂商时同步草稿：保存失败（比如 JSON 语法写错）后刷新不能把正在编辑的内容冲掉。
       useEffect(() => {
         const next = (view.voice.vendors ?? []).find((entry) => entry.id === script?.vendorId)
-        setVendorDraft({ id: script?.vendorId ?? '', json: next?.json ?? '', voiceName: next?.voiceName ?? '' })
+        setVendorDraft(vendorDraftOf(next, view.voice))
+        setProbe(null)
+        setTestError('')
       }, [script?.vendorId])
       // 参考音频只有一个声音样本，不分厂商；换厂商时不用重新上传。
       const refAudio = voice.refAudio
+
+      const defaultInterpreter = () =>
+        vendorDraft.interpreter ||
+        (interpreters.find((entry) => entry.kind === 'python') ?? interpreters.find((entry) => entry.kind === 'node'))?.path ||
+        'python3'
+
+      const templateFor = (interpreter, selfTest = false) => {
+        const kind = interpreterKindOf(interpreter) === 'node' ? 'node' : 'python'
+        const templates = voice.scriptTemplates ?? {}
+        if (selfTest) return (kind === 'node' ? templates.nodeSelfTest : templates.pythonSelfTest) ?? ''
+        return (kind === 'node' ? templates.node : templates.python) ?? ''
+      }
+
+      const scriptPayloadOf = (draft) => {
+        const minMs = voice.scriptTimeout?.minMs ?? 5000
+        const maxMs = voice.scriptTimeout?.maxMs ?? 180000
+        const rawSeconds = String(draft.timeoutSec ?? '').trim()
+        const seconds = rawSeconds === '' ? Number.NaN : Number(rawSeconds)
+        const timeoutMs = Number.isFinite(seconds)
+          ? Math.min(maxMs, Math.max(minMs, Math.round(seconds * 1000)))
+          : (voice.scriptTimeout?.defaultMs ?? 60000)
+        return {
+          interpreter: String(draft.interpreter ?? '').trim(),
+          timeoutMs,
+          code: draft.code ?? '',
+        }
+      }
+
+      const vendorPayloadOf = (draft) => {
+        const payload = {
+          id: draft.id,
+          kind: draft.kind,
+          name: draft.name ?? '',
+          voiceName: draft.voiceName ?? '',
+        }
+        if (draft.kind === 'script') payload.script = scriptPayloadOf(draft)
+        else payload.json = draft.json ?? ''
+        return payload
+      }
+
+      const saveVendor = () => run('voice.vendor.update', vendorPayloadOf(vendorDraft))
+
+      const switchKind = (kind) => {
+        if (kind === vendorDraft.kind) return
+        const next = { ...vendorDraft, kind }
+        if (kind === 'script') {
+          if (!next.interpreter) next.interpreter = defaultInterpreter()
+          if (!next.code.trim()) next.code = templateFor(next.interpreter)
+        }
+        setVendorDraft(next)
+        setProbe(null)
+        if (currentVendor) void run('voice.vendor.update', vendorPayloadOf(next))
+      }
+
+      const fillTemplate = (selfTest) => {
+        const interpreter = defaultInterpreter()
+        setVendorDraft({ ...vendorDraft, interpreter, code: templateFor(interpreter, selfTest) })
+      }
+
+      const probeVendor = async () => {
+        setProbe(null)
+        const result = await run('voice.vendor.probe', {
+          id: vendorDraft.id,
+          interpreter: vendorDraft.interpreter.trim(),
+        })
+        setProbe(result?.ok ? result.value : { error: result?.message ?? '检测失败' })
+      }
+
+      const importScript = async () => {
+        const pathText = importPath.trim()
+        if (!pathText) return
+        const result = await run('voice.vendor.import', { id: vendorDraft.id, path: pathText })
+        if (!result?.ok) return
+        setVendorDraft({
+          ...vendorDraft,
+          code: result.value.code,
+          interpreter: result.value.interpreter || vendorDraft.interpreter,
+        })
+        setImportPath('')
+      }
 
       const upload = async () => {
         if (!refFile) return
@@ -788,19 +1031,33 @@ window.__ModuleLoader__.load({
                           .filter((entry) => allowed.includes(entry.id))
                           .map((entry) => ({
                             value: entry.id,
-                            label: entry.protocol === 'vendor' ? `自定义 · ${entry.label}` : entry.label,
+                            label:
+                              entry.protocol === 'vendor'
+                                ? `${entry.scriptKind === 'script' ? '脚本' : 'JSON'} · ${entry.label}`
+                                : entry.label,
                           })),
                       }),
                     ),
                     cloneMode
                       ? null
-                      : Btn({
-                          kind: 'ghost',
-                          disabled: busy || vendors.length >= (voice.vendorsMax ?? 12),
-                          title: '每一家厂商一份 JSON，可以加多家',
-                          onClick: () => void run('voice.vendor.create'),
-                          children: '＋ 新建自定义厂商',
-                        }),
+                      : h(
+                          'div',
+                          { style: S.row },
+                          Btn({
+                            kind: 'ghost',
+                            disabled: busy || vendors.length >= (voice.vendorsMax ?? 12),
+                            title: '默认给脚本模板；没装 Python 时自动选 Node',
+                            onClick: () => void run('voice.vendor.create', { kind: 'script' }),
+                            children: '＋ 新建脚本厂商',
+                          }),
+                          Btn({
+                            kind: 'ghost',
+                            disabled: busy || vendors.length >= (voice.vendorsMax ?? 12),
+                            title: '只适合一次 HTTP 请求的简单接口',
+                            onClick: () => void run('voice.vendor.create', { kind: 'json' }),
+                            children: '＋ JSON 模板',
+                          }),
+                        ),
                   ),
                 ),
                 showVoiceName
@@ -810,7 +1067,9 @@ window.__ModuleLoader__.load({
                         label: '音色名称',
                         // 提示语只留一份：脚本下拉框那边不再重复这句，正文这里直接挂官方文档外链。
                         hint: isVendor
-                          ? '选填。留空就用 JSON 里写死的音色；填了就替换模板里的 {{voice}}（那一整条键会变成这个值）。'
+                          ? draftKind === 'script'
+                            ? '选填。脚本会从 stdin 的 voice 字段收到它，具体怎么用由脚本决定。'
+                            : '选填。留空就用 JSON 里写死的音色；填了就替换模板里的 {{voice}}（那一整条键会变成这个值）。'
                           : h(
                               'span',
                               null,
@@ -918,9 +1177,14 @@ window.__ModuleLoader__.load({
                   Field,
                   {
                     label: `API-KEY（${script?.label ?? ''}）`,
-                    hint: `存储在 DSH 凭据中心（ref: ${script?.keyRef ?? ''}），不会出现在配置文件里。${
-                      (script?.keyFallbacks ?? []).length ? `未填写时也会尝试已有的 ${script.keyFallbacks.join(' / ')}。` : ''
-                    }`,
+                    hint:
+                      isVendor && draftKind === 'script'
+                        ? `存储在 DSH 凭据中心（ref: ${script?.keyRef ?? ''}）。脚本从 stdin 的 apiKey 字段收到它；不需要 key 的厂商可以留空。`
+                        : `存储在 DSH 凭据中心（ref: ${script?.keyRef ?? ''}），不会出现在配置文件里。${
+                            (script?.keyFallbacks ?? []).length
+                              ? `未填写时也会尝试已有的 ${script.keyFallbacks.join(' / ')}。`
+                              : ''
+                          }`,
                   },
                   h(
                     'div',
@@ -957,57 +1221,262 @@ window.__ModuleLoader__.load({
                         'div',
                         { style: S.row },
                         h('h5', { style: S.panelTitle }, `自定义厂商 · ${script?.label ?? ''}`),
+                        h('span', { style: S.badge() }, draftKind === 'script' ? '脚本适配器' : 'JSON 模板'),
                         h('div', { style: { flex: 1 } }),
                         currentVendor
-                          ? h('span', { style: S.badge() }, `${(vendorDraft.json ?? '').length} / ${voice.vendorJsonMax ?? 20000} 字符`)
+                          ? h(
+                              'span',
+                              { style: S.badge() },
+                              draftKind === 'script'
+                                ? `${(vendorDraft.code ?? '').length} / ${voice.scriptCodeMax ?? 65536} 字符`
+                                : `${(vendorDraft.json ?? '').length} / ${voice.vendorJsonMax ?? 20000} 字符`,
+                            )
                           : h('span', { style: S.badge('danger') }, '已删除'),
                       ),
                       h(
-                        'p',
-                        { style: S.hint },
-                        '上面只填音色和 API-KEY 也行，其余全部照厂商官方文档粘进下面这份 JSON：endpoint 是服务地址，body 是请求体，文本位置写成 "{{text}}"。不同厂商的字段规定差别很大；如果拼不通，就把音色、API-KEY 也直接写死在 JSON 里（那就别填上面两项）。',
-                      ),
-                      h(TextArea, {
-                        value: vendorDraft.json ?? '',
-                        onChange: (value) => setVendorDraft({ ...vendorDraft, json: value }),
-                        placeholder: voice.vendorExample ?? '{}',
-                        rows: 16,
-                      }),
-                      h(
                         'div',
                         { style: S.row },
+                        h('span', { style: S.label }, '接入方式：'),
                         Btn({
-                          kind: 'primary',
+                          kind: draftKind === 'script' ? 'primary' : 'ghost',
                           disabled: busy || !currentVendor,
-                          onClick: () =>
-                            run('voice.vendor.update', {
-                              id: vendorDraft.id,
-                              json: vendorDraft.json,
-                              voiceName: vendorDraft.voiceName,
+                          onClick: () => switchKind('script'),
+                          children: '脚本（推荐）',
+                        }),
+                        Btn({
+                          kind: draftKind === 'json' ? 'primary' : 'ghost',
+                          disabled: busy || !currentVendor,
+                          onClick: () => switchKind('json'),
+                          children: 'JSON 模板',
+                        }),
+                        h(
+                          'span',
+                          { style: S.hint },
+                          draftKind === 'script' ? '签名 / 轮询 / SDK 都能写' : '只适合一次 HTTP 请求',
+                        ),
+                      ),
+                      ...(draftKind === 'script'
+                        ? [
+                            h(
+                              Field,
+                              { label: '厂商名称', hint: '只用于设置页显示，可以留空（留空时显示解释器名）。' },
+                              h(Input, {
+                                value: vendorDraft.name,
+                                onChange: (value) => setVendorDraft({ ...vendorDraft, name: value }),
+                                placeholder: '例如 腾讯云 / 本机 GPT-SoVITS',
+                              }),
+                            ),
+                            h(
+                              Field,
+                              {
+                                label: '解释器',
+                                hint:
+                                  '命令名或绝对路径。用哪个 Python / Node，就要在那个环境里装好厂商 SDK；' +
+                                  'WSL 里运行 DSH 时不要填 Windows 的 python.exe（它读不了 /home 路径）。',
+                              },
+                              h(Input, {
+                                value: vendorDraft.interpreter,
+                                onChange: (value) => setVendorDraft({ ...vendorDraft, interpreter: value }),
+                                placeholder: '/usr/bin/python3 或 node',
+                              }),
+                              h(
+                                'div',
+                                { style: S.row },
+                                h('span', { style: S.label }, '已检测：'),
+                                interpreters.length
+                                  ? interpreters.map((entry) =>
+                                      h(
+                                        'button',
+                                        {
+                                          key: entry.path,
+                                          type: 'button',
+                                          title: entry.path,
+                                          style: { ...S.badge(), cursor: 'pointer', background: 'transparent' },
+                                          onClick: () => setVendorDraft({ ...vendorDraft, interpreter: entry.path }),
+                                        },
+                                        entry.name,
+                                      ),
+                                    )
+                                  : h('span', { style: S.hint }, '没检测到解释器，可以手填绝对路径。'),
+                              ),
+                              knownInterpreter
+                                ? h('p', { style: S.hint }, `已找到：${knownInterpreter.path}`)
+                                : currentVendor?.interpreterFound && currentVendor.interpreter === vendorDraft.interpreter
+                                  ? h('p', { style: S.hint }, `已找到：${currentVendor.resolvedInterpreter}`)
+                                  : vendorDraft.interpreter
+                                    ? h(
+                                        'p',
+                                        { style: S.hint },
+                                        '点「检测环境」确认；如果这个解释器没装，可以点上面的 node 徽标切到 Node，再点「填入示例」换成 Node 代码。',
+                                      )
+                                    : h('p', { style: S.hint }, '还没填解释器；点上面的徽标选一个，或手填绝对路径。'),
+                            ),
+                            h(
+                              'div',
+                              { style: S.row },
+                              h(
+                                Field,
+                                { label: '超时（秒）' },
+                                h(Input, {
+                                  type: 'number',
+                                  value: String(vendorDraft.timeoutSec),
+                                  onChange: (value) => setVendorDraft({ ...vendorDraft, timeoutSec: value }),
+                                  style: { width: 90, flex: '0 0 90px' },
+                                }),
+                              ),
+                              h(
+                                'span',
+                                { style: { ...S.hint, flex: 1, minWidth: 220 } },
+                                `默认 ${Math.round((voice.scriptTimeout?.defaultMs ?? 60000) / 1000)} 秒，范围 ${Math.round(
+                                  (voice.scriptTimeout?.minMs ?? 5000) / 1000,
+                                )}–${Math.round((voice.scriptTimeout?.maxMs ?? 180000) / 1000)} 秒；多步轮询的厂商调大。`,
+                              ),
+                            ),
+                            h(
+                              Field,
+                              {
+                                label: '从本机文件导入',
+                                hint:
+                                  '只读取一次，导入后仍要点「保存脚本」；按扩展名自动换解释器（.py → Python，.mjs/.js → Node，.sh → Bash）。Node 统一按 ESM 运行。',
+                              },
+                              h(
+                                'div',
+                                { style: S.row },
+                                h(Input, {
+                                  value: importPath,
+                                  onChange: setImportPath,
+                                  placeholder: '/home/me/tts_adapter.py',
+                                  style: { flex: 1, minWidth: 240 },
+                                }),
+                                Btn({
+                                  kind: 'ghost',
+                                  disabled: busy || !currentVendor || !importPath.trim(),
+                                  onClick: () => void importScript(),
+                                  children: '导入',
+                                }),
+                              ),
+                            ),
+                            h(
+                              Field,
+                              {
+                                label: '脚本代码',
+                                hint: `保存后镜像到 ${draftScriptPath}（只用于查看/本地调试；运行时用这里保存的代码）。`,
+                              },
+                              h(TextArea, {
+                                value: vendorDraft.code,
+                                onChange: (value) => setVendorDraft({ ...vendorDraft, code: value }),
+                                placeholder: '# 点「填入示例」或「填入自检」',
+                                rows: 18,
+                                style: {
+                                  fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+                                  fontSize: 12,
+                                  lineHeight: 1.5,
+                                },
+                              }),
+                            ),
+                            h(
+                              'div',
+                              { style: S.row },
+                              Btn({
+                                kind: 'primary',
+                                disabled: busy || !currentVendor,
+                                onClick: () => void saveVendor(),
+                                children: '保存脚本',
+                              }),
+                              Btn({
+                                kind: 'ghost',
+                                disabled: busy || !currentVendor,
+                                onClick: () => fillTemplate(false),
+                                children: '填入示例',
+                              }),
+                              Btn({
+                                kind: 'ghost',
+                                disabled: busy || !currentVendor,
+                                onClick: () => fillTemplate(true),
+                                children: '填入自检',
+                              }),
+                              Btn({
+                                kind: 'ghost',
+                                disabled: busy || !currentVendor,
+                                onClick: () => void probeVendor(),
+                                children: '检测环境',
+                              }),
+                              Btn({
+                                kind: 'danger',
+                                disabled: busy || !currentVendor,
+                                onClick: () => {
+                                  if (!window.confirm(`删除自定义厂商「${script?.label ?? ''}」？它的脚本、镜像文件与 API-KEY 会一起清掉。`)) return
+                                  void run('voice.vendor.remove', { id: vendorDraft.id })
+                                },
+                                children: '删除该厂商',
+                              }),
+                            ),
+                            probe
+                              ? h(
+                                  'p',
+                                  { style: probe.error ? S.error : S.hint },
+                                  probe.error ??
+                                    `解释器${probe.ok ? '可用' : '未找到'}${
+                                      probe.version ? `（${probe.version}）` : ''
+                                    }；脚本文件${
+                                      probe.scriptExists ? `已写入（${probe.scriptBytes} 字节）` : '尚未写入，保存后生成'
+                                    }${probe.resolved ? `；路径：${probe.resolved}` : ''}`,
+                                )
+                              : null,
+                            h(
+                              'p',
+                              { style: S.hint },
+                              'stdin 收到 {"text","voice","tone","apiKey","endpoint","model","output"}；把音频写进 output（WAV/MP3 都认），退出码 0 即成功。也可以在 stdout 返回 {"ok":true,"file":"…"} 或 {"base64":"…"} / {"url":"…"}。',
+                            ),
+                            h(
+                              'p',
+                              { style: S.hint },
+                              '脚本会在 DSH 所在机器上以你的用户身份直接运行，不是沙箱；只粘贴你信任的代码。API-KEY 通过 stdin 传入，不要写死在代码里。',
+                            ),
+                          ]
+                        : [
+                            h(
+                              'p',
+                              { style: S.hint },
+                              '上面只填音色和 API-KEY 也行，其余全部照厂商官方文档粘进下面这份 JSON：endpoint 是服务地址，body 是请求体，文本位置写成 "{{text}}"。不同厂商的字段规定差别很大；如果拼不通，就切到「脚本」把请求写进代码里。',
+                            ),
+                            h(TextArea, {
+                              value: vendorDraft.json ?? '',
+                              onChange: (value) => setVendorDraft({ ...vendorDraft, json: value }),
+                              placeholder: voice.vendorExample ?? '{}',
+                              rows: 16,
                             }),
-                          children: '保存 JSON',
-                        }),
-                        Btn({
-                          kind: 'ghost',
-                          disabled: busy,
-                          onClick: () => setVendorDraft({ ...vendorDraft, json: voice.vendorExample ?? '' }),
-                          children: '填入示例',
-                        }),
-                        Btn({
-                          kind: 'danger',
-                          disabled: busy || !currentVendor,
-                          onClick: () => {
-                            if (!window.confirm(`删除自定义厂商「${script?.label ?? ''}」？它的 JSON 与 API-KEY 会一起清掉。`)) return
-                            void run('voice.vendor.remove', { id: vendorDraft.id })
-                          },
-                          children: '删除该厂商',
-                        }),
-                      ),
-                      h(
-                        'p',
-                        { style: S.hint },
-                        '可用占位符：{{text}} 要念的文本（必须有）· {{voice}} 上面的音色（留空则整条省略）· {{apiKey}} 上面的 key（写了它就关掉自动 Bearer）· {{tone}} 语气指令。',
-                      ),
+                            h(
+                              'div',
+                              { style: S.row },
+                              Btn({
+                                kind: 'primary',
+                                disabled: busy || !currentVendor,
+                                onClick: () => void saveVendor(),
+                                children: '保存 JSON',
+                              }),
+                              Btn({
+                                kind: 'ghost',
+                                disabled: busy,
+                                onClick: () => setVendorDraft({ ...vendorDraft, json: voice.vendorExample ?? '' }),
+                                children: '填入示例',
+                              }),
+                              Btn({
+                                kind: 'danger',
+                                disabled: busy || !currentVendor,
+                                onClick: () => {
+                                  if (!window.confirm(`删除自定义厂商「${script?.label ?? ''}」？它的 JSON 与 API-KEY 会一起清掉。`)) return
+                                  void run('voice.vendor.remove', { id: vendorDraft.id })
+                                },
+                                children: '删除该厂商',
+                              }),
+                            ),
+                            h(
+                              'p',
+                              { style: S.hint },
+                              '可用占位符：{{text}} 要念的文本（必须有）· {{voice}} 上面的音色（留空则整条省略）· {{apiKey}} 上面的 key（写了它就关掉自动 Bearer）· {{tone}} 语气指令。',
+                            ),
+                          ]),
                     )
                   : null,
                 h('hr', { style: S.hr }),
@@ -1022,27 +1491,29 @@ window.__ModuleLoader__.load({
                       kind: 'primary',
                       disabled: busy,
                       onClick: async () => {
-                        // 自定义厂商：先存下正在编辑的 JSON 再试听，否则测的是旧配置。
+                        setTestError('')
+                        // 自定义厂商：先存下正在编辑的 JSON / 脚本再试听，否则测的是旧配置。
                         if (isVendor && currentVendor) {
-                          const saved = await run('voice.vendor.update', {
-                            id: vendorDraft.id,
-                            json: vendorDraft.json,
-                            voiceName: vendorDraft.voiceName,
-                          })
-                          if (!saved?.ok) return
+                          const saved = await saveVendor()
+                          if (!saved?.ok) {
+                            setTestError(saved?.message ?? '保存失败')
+                            return
+                          }
                         }
                         const result = await run('voice.test', { text: testText })
                         if (result?.ok) setAudioUrl(result.value.url)
+                        else setTestError(result?.message ?? '合成失败')
                       },
                       children: '合成',
                     }),
                   ),
+                  testError ? h('p', { style: S.error }, testError) : null,
                   audioUrl ? h('audio', { controls: true, src: audioUrl, style: { width: '100%', marginTop: 6 } }) : null,
                 ),
                 h(
                   'p',
                   { style: S.hint },
-                  `自定义厂商 ${vendors.length} / ${voice.vendorsMax ?? 12} 家；试听只合成不发送，用来验证 key 与端点。合成结果保存在 ${view.dataDir}/audio。`,
+                  `自定义厂商 ${vendors.length} / ${voice.vendorsMax ?? 12} 家；试听只合成不发送，用来验证 key 与端点。脚本厂商会起子进程，超时与输出上限见上面的设置。合成结果保存在 ${view.dataDir}/audio。`,
                 ),
               )
             : null,
@@ -1128,16 +1599,24 @@ window.__ModuleLoader__.load({
       const [error, setError] = useState('')
       const [busy, setBusy] = useState(false)
       const [tab, setTab] = useState('cards')
+      const [userKey, setUserKey] = useState(null)
+      const userKeyRef = useRef(null)
 
-      const reload = useCallback(async () => {
+      const reload = useCallback(async (preferredUserKey) => {
+        const wanted = preferredUserKey === undefined ? userKeyRef.current : preferredUserKey
         try {
-          const result = await post('state', {})
+          const result = await post('state', wanted ? { userKey: wanted } : {})
           if (!result?.ok) {
             setError(result?.message ?? '读取设置失败')
             return undefined
           }
           setError('')
           setView(result.value)
+          const selected = result.value?.selectedUserKey
+          if (selected) {
+            userKeyRef.current = selected
+            setUserKey(selected)
+          }
           return result
         } catch (caught) {
           setError(caught instanceof Error ? caught.message : String(caught))
@@ -1168,6 +1647,15 @@ window.__ModuleLoader__.load({
         [reload],
       )
 
+      const selectUser = useCallback(
+        async (next) => {
+          userKeyRef.current = next
+          setUserKey(next)
+          await run('user.select', { userKey: next })
+        },
+        [run],
+      )
+
       const tabs = useMemo(
         () => [
           { id: 'cards', label: '人设卡' },
@@ -1195,7 +1683,7 @@ window.__ModuleLoader__.load({
         h('div', { style: S.tabs }, tabs.map((entry) => h('div', { key: entry.id, style: S.tab(tab === entry.id), onClick: () => setTab(entry.id) }, entry.label))),
         error ? h('p', { style: S.error }, error) : null,
         tab === 'cards' ? h(CardsTab, { view, run, busy }) : null,
-        tab === 'state' ? h(StateTab, { view, run, busy }) : null,
+        tab === 'state' ? h(StateTab, { view, run, busy, userKey, onSelectUser: selectUser }) : null,
         tab === 'reply' ? h(ReplyTab, { view, run, busy }) : null,
         tab === 'sticker' ? h(StickerTab, { view, run, busy }) : null,
         tab === 'voice' ? h(VoiceTab, { view, run, busy }) : null,

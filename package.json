@@ -1,7 +1,7 @@
 {
   "name": "dsh-companion-qqbot",
-  "version": "0.3.2",
-  "description": "伴侣模式：为 DeepSeek Harness 增加带人设卡、好感度、关系破裂、每日情绪、长期记忆、表情包与空闲分析的伴侣 agent 预设。",
+  "version": "0.4.1",
+  "description": "伴侣模式：为 DeepSeek Harness 增加带人设卡、好感度、关系破裂、每日情绪、长期记忆（含定期复盘）、多用户隔离与表情包/语音的伴侣 agent 预设。",
   "type": "module",
   "main": "./index.js",
   "icon": "./icon.svg",
@@ -16,6 +16,7 @@
     "agent.js",
     "client.js",
     "lib/",
+    "examples/",
     "cordis.patch.yml",
     "icon.svg",
     "README.md",
@@ -59,7 +60,7 @@
         "0.2.2-rc.3": "compatible",
         "0.2.3-alpha.4": "compatible"
       },
-      "note": "0.2.3-alpha.4 已验证（2026-12-10）：宿主插件挂载、设置页桥读写（无凭据 401，带 cookie 200）、companion_speak / companion_sticker 按开关注册与注销（离线用例）。0.2.2-rc.3 已实测可用（2026-12-10，用户实测，安装与基本使用正常），engines.dsh 下界为 ^0.2.2-rc.3；0.2.2-rc.1 没有设置页所需的路由 auth 准入，且预设挂了 rc.1 不存在的 @deepseek-ai/dsh-tool-office，不兼容；0.2.2-rc.2 未单独实测。0.3.0 增加的表情包工具、好感 4/5 档、MiniMax 与多自定义厂商（JSON 模板）都只用到既有宿主能力（tools.register / systemPrompt.section / 自建 webServer 设置桥 / credentials / llm.stream），没有新增宿主包依赖。宿主大版本升级后请重新验收。"
+      "note": "0.2.3-alpha.4 已验证（2026-12-10）：宿主插件挂载、设置页桥读写（无凭据 401，带 cookie 200）、companion_speak / companion_sticker 按开关注册与注销（离线用例）。0.2.2-rc.3 已实测可用（2026-12-10，用户实测，安装与基本使用正常），engines.dsh 下界为 ^0.2.2-rc.3；0.2.2-rc.1 没有设置页所需的路由 auth 准入，且预设挂了 rc.1 不存在的 @deepseek-ai/dsh-tool-office，不兼容；0.2.2-rc.2 未单独实测。0.3.0 增加的表情包工具、好感 4/5 档、MiniMax 与多自定义厂商（JSON 模板）都只用到既有宿主能力；0.4.0 的多用户隔离只读 qqbot 的 model-prefs.json，记忆复盘使用既有的 llm.stream（tools.register / systemPrompt.section / 自建 webServer 设置桥 / credentials / llm.stream）。0.4.1 在 0.4.0 基础上增加脚本适配器，用 node:child_process 在本机跑用户自己提交的 Python / Node 适配脚本，不新增宿主能力要求。宿主大版本升级后请重新验收。"
     }
   }
 }

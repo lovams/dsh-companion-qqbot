@@ -11,6 +11,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { createStore, resolveDataDir } from './lib/store.js'
+import { createUserResolver } from './lib/identity.js'
 import { buildPromptText, SECTION_NAME, SECTION_ORDER } from './lib/prompt.js'
 import { findSticker, prepareStickerFile, scanStickerDir, STICKER_TOOL_NAME, stickerNextAction } from './lib/sticker.js'
 import { stampMessage } from './lib/timestamp.js'
@@ -37,6 +38,38 @@ export function apply(ctx, config = {}) {
   const store = createStore({ dir, logger })
   const now = typeof config.now === 'function' ? config.now : Date.now
   const random = typeof config.random === 'function' ? config.random : Math.random
+  const resolver = createUserResolver({
+    config,
+    home: typeof config.home === 'string' ? config.home : undefined,
+    logger,
+  })
+
+  // `assemble(context)` 里的 `context.session` 是首选来源，但老宿主（0.2.2 系列）
+  // 的片段回调不一定带 context。预设插件按 agent 作用域挂载，`agent/created`
+  // 只会在这一步发布时触发一次（含 resume / fork / clear），用它兜底绑定会话 id。
+  let boundSessionId = ''
+  ctx.effect(() => {
+    const off = ctx.on('agent/created', (payload) => {
+      const sessionId = payload?.agent?.session?.id
+      if (typeof sessionId === 'string' && sessionId) boundSessionId = sessionId
+    })
+    return () => {
+      if (typeof off === 'function') off()
+    }
+  }, 'companion-mode: bind agent session')
+
+  /**
+   * 当前会话属于哪个 QQ 对端。
+   *
+   * 提示词片段每次 assemble 都会拿到 `context.session`；优先用 qqbot 的映射文件
+   * （第一条消息之前就已落盘），其次用宿主侧采集时写进 store 的 `userKey`。
+   * 都拿不到就返回 undefined → 本机桶（与旧版一致）。
+   */
+  const userKeyForSession = (session) => {
+    const sessionId = session?.id ?? boundSessionId
+    if (!sessionId) return undefined
+    return resolver.resolveSessionUser(sessionId) ?? store.read()?.sessions?.[sessionId]?.userKey
+  }
 
   const getService = (key) => {
     try {
@@ -69,10 +102,13 @@ export function apply(ctx, config = {}) {
         order: SECTION_ORDER,
         // 人设卡正文是用户自由输入，可能包含 {{…}}；关掉插值避免组装报错。
         interpolate: false,
-        text: () => {
+        text: (context) => {
           try {
             // 沉默骰子每轮掷一次：只在「好感 + 情绪」低档时才会被用上。
-            return buildPromptText(store.read(), { silenceRoll: random() })
+            return buildPromptText(store.read(), {
+              silenceRoll: random(),
+              userKey: userKeyForSession(context?.session),
+            })
           } catch (error) {
             logger?.warn?.(`companion-mode: 组装提示词失败：${error?.message ?? error}`)
             return ''

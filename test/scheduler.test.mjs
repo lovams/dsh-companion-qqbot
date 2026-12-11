@@ -230,3 +230,96 @@ test('失败退避：一次失败后等退避时间再试，而不是每个周�
   assert.equal(third.due, 1)
   assert.equal(calls, 2)
 })
+// ── 多用户 + 复盘（0.4.0） ─────────────────────────────────────────────────
+
+const QQ = 'qqbot:1905946485:c2c:582605D2E15E279BE9829FCFEB285B17'
+const QQ_B = 'qqbot:1905946485:group:ABCDEF0123456789'
+
+test('knownBuckets：多用户会话为「每个用户 × 每张卡」补齐桶', () => {
+  const buckets = knownBuckets({
+    cards: [{ id: 'c1' }],
+    sessions: {
+      a: { cardId: 'c1', userKey: QQ },
+      b: { cardId: 'c1', userKey: QQ_B },
+    },
+  }).sort()
+  assert.deepEqual(buckets, [
+    'c1',
+    'default',
+    `${QQ}::c1`,
+    `${QQ}::default`,
+    `${QQ_B}::c1`,
+    `${QQ_B}::default`,
+  ])
+})
+
+test('每日情绪：QQ 用户的数据桶跨天也会重掷（不只在会话里等分析）', async () => {
+  const ctx = setup()
+  const day1 = new Date(2026, 10, 28, 9, 0, 0).getTime()
+  ctx.setNow(day1)
+  const bucket = `${QQ}::default`
+  await ctx.store.mutate((snapshot) => {
+    snapshot.states[bucket] = { ...initialState(day1, () => 0), emotion: 1, dayKey: localDayKey(day1) }
+    snapshot.sessions.s1 = { sessionId: 's1', cardId: 'default', userKey: QQ, lastMessageAt: day1 }
+    return snapshot
+  })
+  const day2 = new Date(2026, 10, 29, 0, 0, 30).getTime()
+  assert.equal(await refreshDailyEmotions(ctx.store, { now: () => day2, random: () => 0.99 }), 1)
+  assert.equal(ctx.store.read().states[bucket].emotion, 3)
+  assert.equal(ctx.store.read().states[bucket].dayKey, localDayKey(day2))
+})
+
+test('runTick：分析之后调用复盘，并把复盘数量带回来', async () => {
+  const ctx = setup()
+  let reviews = 0
+  const analyzer = {
+    async analyzeSession() {
+      return { status: 'skipped' }
+    },
+    async reviewDue() {
+      reviews += 1
+      return { due: 2, applied: 1, skipped: 1 }
+    },
+  }
+  const outcome = await runTick({
+    store: ctx.store,
+    analyzer,
+    now: () => ctx.now,
+    random: () => 0.5,
+    analyzeAfterMs: ANALYZE_AFTER_MS,
+  })
+  assert.equal(reviews, 1)
+  assert.equal(outcome.reviewDue, 2)
+  assert.equal(outcome.reviewApplied, 1)
+})
+
+test('runTick：真实 analyzer 的自动复盘在分析之后执行（50 条到期）', async () => {
+  const ctx = setup()
+  // 用真实分析器时流会先收到复盘请求；返回一份合法复盘结果。
+  ctx.stream.calls.length = 0
+  const bucket = `${QQ}::default`
+  await ctx.store.mutate((snapshot) => {
+    snapshot.memories[bucket] = Array.from({ length: 50 }, (_, index) => ({
+      id: `m${index}`,
+      content: `事实${index}`,
+      createdAt: index,
+    }))
+    snapshot.reviews[bucket] = { sinceReview: 50 }
+    return snapshot
+  })
+  const outcome = await runTick({
+    store: ctx.store,
+    analyzer: ctx.analyzer,
+    now: () => ctx.now,
+    random: () => 0.5,
+    analyzeAfterMs: ANALYZE_AFTER_MS,
+  })
+  assert.equal(outcome.reviewDue, 1)
+  // 假流返回的是一个没有 drop/merge 的 JSON（等于「都保留」），也算一次成功复盘。
+  assert.equal(outcome.reviewApplied, 1)
+  const review = ctx.store.read().reviews[bucket]
+  assert.equal(review.lastReviewOk, true)
+  assert.equal(review.sinceReview, 0)
+  assert.equal(review.reviewCount, 1)
+  assert.equal(review.nextAttemptAt, 0)
+})

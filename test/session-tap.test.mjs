@@ -213,3 +213,19 @@ test('侧聊（origin=side）与子 agent 一样被忽略', async () => {
   assert.equal(outcome.recorded, false)
   assert.equal(store.read().sessions.side1, undefined)
 })
+
+// ── 多用户（0.4.0） ─────────────────────────────────────────────────────────
+
+test('会话记录默认属于本机桶；显式 userKey 会被记住并覆盖旧值', async () => {
+  const { store } = setup()
+  await recordSessionEvent({ store, session: session('s-local'), event: userEvent('在吗'), at: 1 })
+  assert.equal(store.read().sessions['s-local'].userKey, 'local')
+
+  const QQ = 'qqbot:1905946485:c2c:582605D2E15E279BE9829FCFEB285B17'
+  await recordSessionEvent({ store, session: session('s-qq'), event: userEvent('在吗'), at: 2, userKey: QQ })
+  assert.equal(store.read().sessions['s-qq'].userKey, QQ)
+
+  // 同一会话后续事件带上新身份（例如迁移补全后）会更新记录。
+  await recordSessionEvent({ store, session: session('s-qq'), event: assistantEvent('在的'), at: 3, userKey: QQ })
+  assert.equal(store.read().sessions['s-qq'].userKey, QQ)
+})

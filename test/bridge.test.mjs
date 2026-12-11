@@ -6,9 +6,14 @@ import path from 'node:path'
 
 import { BRIDGE_PREFIX, createBridge } from '../lib/bridge.js'
 import { createStore } from '../lib/store.js'
+import { DEFAULT_TIER_TEXTS } from '../lib/defaults.js'
 import { initialState } from '../lib/state.js'
 import { createTtsEngine } from '../lib/tts.js'
 import { mp3Bytes } from './support/archives.mjs'
+import { SCRIPT_CODE_MAX } from '../lib/script-vendor.js'
+
+/** 44 字节的合法 WAV（RIFF/WAVE 头，0 采样）。 */
+const WAV_BASE64 = 'UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA='
 
 function setup(options = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-bridge-'))
@@ -138,9 +143,9 @@ test('状态操作：好感 ±1、情绪 ±1、解除破裂、档位文案', asy
   assert.equal(ctx.store.read().states.default.affection, -1)
 
   await ctx.action('state.setTiers', { cardId: 'default', tiers: { 0: '自定义中立' } })
-  assert.equal(ctx.store.read().states.default.tiers['0'], '自定义中立')
+  assert.equal(ctx.store.read().ui.defaultTiers['0'], '自定义中立')
   await ctx.action('state.resetTiers', { cardId: 'default' })
-  assert.equal(ctx.store.read().states.default.tiers, null)
+  assert.equal(ctx.store.read().ui.defaultTiers, null)
 })
 
 test('状态操作：手动 +1 可越过 3 档到 4/5，情绪可以降到 0', async () => {
@@ -179,10 +184,10 @@ test('档位文案：七档可以分别保存，缺项回落到默认', async ()
   const tiers = { '-1': 'a', 0: 'b', 1: 'c', 2: 'd', 3: 'e', 4: 'f', 5: 'g' }
   const saved = await ctx.action('state.setTiers', { cardId: 'default', tiers })
   assert.equal(saved.ok, true)
-  assert.deepEqual(ctx.store.read().states.default.tiers, tiers)
+  assert.deepEqual(ctx.store.read().ui.defaultTiers, tiers)
   await ctx.action('state.setTiers', { cardId: 'default', tiers: { 4: '相恋自定义' } })
-  assert.equal(ctx.store.read().states.default.tiers[4], '相恋自定义')
-  assert.equal(ctx.store.read().states.default.tiers[5].length > 0, true, '缺的 5 档要用默认值补上')
+  assert.equal(ctx.store.read().ui.defaultTiers[4], '相恋自定义')
+  assert.equal(ctx.store.read().ui.defaultTiers[5].length > 0, true, '缺的 5 档要用默认值补上')
 })
 
 test('表情包：设置文件夹、视图列出图片，非法目录被拒', async () => {
@@ -503,6 +508,135 @@ test('自定义厂商：设置桥 → 引擎全链路（保存 JSON 后试听真
   assert.equal(requests[0].body.voice, 'v-1', '音色走 {{voice}} 占位符')
 })
 
+test('脚本厂商：新建脚本类型 → 保存镜像 → 检测环境 → 试听落盘 → 删除清理', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-bridge-script-'))
+  const store = createStore({ dir })
+  const credentials = {
+    describe: async () => ({ configured: false }),
+    set: async () => {},
+    unset: async () => {},
+  }
+  const engine = createTtsEngine({ getApiKey: async () => undefined })
+  const bridge = createBridge({ store, dir, credentials, engine })
+
+  const created = await bridge.action({ type: 'voice.vendor.create', payload: { kind: 'script' } })
+  assert.equal(created.ok, true)
+  assert.equal(created.value.kind, 'script')
+  assert.ok(created.value.interpreter, '要按本机情况选一个默认解释器')
+
+  const id = created.value.id
+  const code = `import fs from 'node:fs'
+const chunks = []
+for await (const chunk of process.stdin) chunks.push(chunk)
+const req = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+fs.writeFileSync(req.output, Buffer.from('${WAV_BASE64}', 'base64'))
+console.log(JSON.stringify({ ok: true }))
+`
+  const updated = await bridge.action({
+    type: 'voice.vendor.update',
+    payload: { id, kind: 'script', name: '本机脚本', script: { interpreter: process.execPath, timeoutMs: 10000, code } },
+  })
+  assert.equal(updated.ok, true, updated.message)
+  assert.equal(updated.value.mirrorError, '')
+  assert.equal(fs.existsSync(updated.value.scriptPath), true, '保存后要写一份可调试的镜像')
+  assert.equal(fs.readFileSync(updated.value.scriptPath, 'utf8'), code)
+
+  const probe = await bridge.action({ type: 'voice.vendor.probe', payload: { id } })
+  assert.equal(probe.ok, true)
+  assert.equal(probe.value.ok, true)
+  assert.equal(probe.value.scriptExists, true)
+  assert.match(probe.value.version, /^v\d+/, '检测环境要能返回解释器版本')
+
+  await bridge.action({ type: 'voice.set', payload: { enabled: true } })
+  const tested = await bridge.action({ type: 'voice.test', payload: { text: '你好' } })
+  assert.equal(tested.ok, true, tested.message)
+  const bytes = fs.readFileSync(tested.value.file)
+  assert.equal(bytes.subarray(0, 4).toString('latin1'), 'RIFF', '试听要落成真正的 WAV，而不是空文件')
+
+  const view = (await bridge.buildState()).value
+  const vendor = view.voice.vendors[0]
+  assert.equal(vendor.kind, 'script')
+  assert.equal(vendor.label, '本机脚本')
+  assert.equal(vendor.interpreter, process.execPath)
+  assert.equal(vendor.interpreterFound, true)
+  assert.ok(view.voice.interpreters.length >= 1, '设置页要能列出检测到的解释器')
+  assert.ok(view.voice.scriptTemplates.python.includes('urllib'), '设置页要能拿到 Python 模板')
+  assert.ok(view.voice.scriptTemplates.node.includes('fetch'), '设置页要能拿到 Node 模板')
+
+  const removed = await bridge.action({ type: 'voice.vendor.remove', payload: { id } })
+  assert.equal(removed.ok, true)
+  assert.equal(fs.existsSync(updated.value.scriptPath), false, '删厂商时镜像文件也要清掉')
+})
+
+test('脚本厂商：类型 / 解释器 / 超时 / 代码长度都有明确校验', async () => {
+  const ctx = setup()
+  const { id } = (await ctx.action('voice.vendor.create', { kind: 'script' })).value
+
+  const badKind = await ctx.action('voice.vendor.update', { id, kind: 'video' })
+  assert.equal(badKind.code, 'invalid-kind')
+
+  const badInterpreter = await ctx.action('voice.vendor.update', { id, script: { interpreter: 'python3\nrm -rf /' } })
+  assert.equal(badInterpreter.code, 'invalid-interpreter')
+
+  const badTimeout = await ctx.action('voice.vendor.update', { id, script: { timeoutMs: 1000 } })
+  assert.equal(badTimeout.code, 'invalid-timeout')
+
+  const tooLong = await ctx.action('voice.vendor.update', {
+    id,
+    script: { code: 'x'.repeat(SCRIPT_CODE_MAX + 1) },
+  })
+  assert.equal(tooLong.code, 'script-too-long')
+
+  const draft = await ctx.action('voice.vendor.update', { id, script: { code: '' } })
+  assert.equal(draft.ok, true, '允许先存空草稿，合成前再由 readiness 拦')
+})
+
+test('脚本厂商：从本机文件导入，按扩展名建议解释器，坏文件有明确错误', async () => {
+  const ctx = setup()
+  const { id } = (await ctx.action('voice.vendor.create', { kind: 'script' })).value
+
+  const pyFile = path.join(ctx.dir, 'adapter.py')
+  fs.writeFileSync(pyFile, 'print("hello")\n')
+  const imported = await ctx.action('voice.vendor.import', { id, path: pyFile })
+  assert.equal(imported.ok, true)
+  assert.equal(imported.value.code, 'print("hello")\n')
+  assert.match(imported.value.interpreter, /python/i)
+  assert.equal(imported.value.path, pyFile)
+  assert.ok(imported.value.bytes > 0)
+
+  const missing = await ctx.action('voice.vendor.import', { id, path: path.join(ctx.dir, 'nope.py') })
+  assert.equal(missing.code, 'file-not-found')
+
+  const empty = path.join(ctx.dir, 'empty.py')
+  fs.writeFileSync(empty, '   ')
+  assert.equal((await ctx.action('voice.vendor.import', { id, path: empty })).code, 'empty-file')
+
+  const binary = path.join(ctx.dir, 'binary.py')
+  fs.writeFileSync(binary, Buffer.from([1, 0, 2]))
+  assert.equal((await ctx.action('voice.vendor.import', { id, path: binary })).code, 'binary-file')
+})
+
+test('自定义厂商：JSON 与脚本可以互相切换，切回 JSON 时校验仍然生效', async () => {
+  const ctx = setup()
+  const { id } = (await ctx.action('voice.vendor.create', { kind: 'json' })).value
+  assert.equal(ctx.store.read().ui.voice.vendors[0].kind, 'json')
+
+  const toScript = await ctx.action('voice.vendor.update', { id, kind: 'script' })
+  assert.equal(toScript.ok, true)
+  assert.equal(ctx.store.read().ui.voice.vendors[0].kind, 'script')
+
+  const bad = await ctx.action('voice.vendor.update', { id, kind: 'json', json: '{"endpoint": }' })
+  assert.equal(bad.code, 'invalid-json')
+
+  const good = await ctx.action('voice.vendor.update', {
+    id,
+    kind: 'json',
+    json: '{"endpoint":"https://x.test/tts","body":{"text":"{{text}}"}}',
+  })
+  assert.equal(good.ok, true)
+  assert.equal(ctx.store.read().ui.voice.vendors[0].kind, 'json')
+})
+
 test('未知动作返回明确错误', async () => {
   const ctx = setup()
   const result = await ctx.action('nope', {})
@@ -549,4 +683,265 @@ test('设置桥：四条路由都显式要求宿主 auth 准入，method 不符�
   await state.handler({ method: 'POST', headers: { host: '127.0.0.1:3080' } }, accepted)
   assert.equal(accepted.statusCode, 200)
   assert.equal(JSON.parse(accepted.body).ok, true)
+})
+
+// ── 多用户隔离与记忆复盘（0.4.0） ───────────────────────────────────────────
+
+const QQ_A = 'qqbot:1905946485:c2c:582605D2E15E279BE9829FCFEB285B17'
+const QQ_B = 'qqbot:1905946485:group:ABCDEF0123456789'
+
+function fakeResolver() {
+  return {
+    enabled: true,
+    available: true,
+    dataDir: '/tmp/dsh-qqbot',
+    resolveSessionUser: () => undefined,
+    listUsers: () => [
+      { userKey: QQ_A, label: 'QQ 用户 · 小明', scope: 'c2c', appId: '1905946485', peerId: 'A', nickname: '小明' },
+      { userKey: QQ_B, label: 'QQ 群 · 测试群', scope: 'group', appId: '1905946485', peerId: 'B', nickname: '' },
+    ],
+    describeUser: (key) => {
+      if (key === QQ_A) return { userKey: key, label: 'QQ 用户 · 小明', scope: 'c2c', peerId: 'A', nickname: '小明' }
+      if (key === QQ_B) return { userKey: key, label: 'QQ 群 · 测试群', scope: 'group', peerId: 'B', nickname: '' }
+      return { userKey: key, label: '本机 / 未识别', scope: 'local', peerId: '', nickname: '' }
+    },
+  }
+}
+
+async function seedTwoUsers(ctx) {
+  await ctx.action('card.create', { name: '小满', body: '你是小满。' })
+  const card = ctx.store.read().cards[0]
+  await ctx.action('card.enable', { id: card.id })
+  await ctx.store.mutate((snapshot) => {
+    for (const [userKey, affection] of [
+      [QQ_A, 1],
+      [QQ_B, 4],
+    ]) {
+      const bucket = `${userKey}::${card.id}`
+      snapshot.states[bucket] = { ...initialState(0, () => 0.5), affection, dayKey: '2026-11-28' }
+      snapshot.memories[bucket] = [
+        { id: `m-${userKey}-1`, card: card.id, content: `记忆-${userKey}`, createdAt: 1 },
+        { id: `m-${userKey}-2`, card: card.id, content: '第二条', createdAt: 2 },
+      ]
+      snapshot.reviews[bucket] = { sinceReview: 49, reviewCount: 1, lastReviewAt: 100, lastBefore: 3, lastAfter: 2 }
+    }
+    snapshot.sessions.s1 = { sessionId: 's1', cardId: card.id, userKey: QQ_A, im: true, lastMessageAt: 500 }
+    snapshot.sessions.s2 = { sessionId: 's2', cardId: card.id, userKey: QQ_B, im: true, lastMessageAt: 100 }
+    snapshot.sessions.s3 = { sessionId: 's3', cardId: card.id, im: true, lastMessageAt: 50 }
+    return snapshot
+  })
+  return card
+}
+
+test('设置页：用户列表 + 默认选中最近活跃用户 + 只返回该用户的桶', async () => {
+  const ctx = setup({ resolver: fakeResolver() })
+  const card = await seedTwoUsers(ctx)
+  const view = (await ctx.bridge.buildState()).value
+
+  assert.equal(view.users.length, 3, '两个 QQ 用户 + 本机')
+  assert.equal(view.users.at(-1).isLocal, true, '本机排在最后')
+  assert.equal(view.selectedUserKey, QQ_A, '最近活跃的 QQ 用户（lastMessageAt 500）')
+  assert.equal(view.selectedUser.label, 'QQ 用户 · 小明')
+  assert.equal(view.isolation.enabled, true)
+  assert.equal(view.isolation.available, true)
+  assert.equal(view.isolation.qqbotDataDir, '/tmp/dsh-qqbot')
+  assert.ok(view.isolation.note.includes('群聊按群隔离'))
+
+  const ids = view.buckets.map((bucket) => bucket.id)
+  assert.deepEqual(ids, [`${QQ_A}::${card.id}`, `${QQ_A}::default`])
+  assert.equal(view.buckets[0].userKey, QQ_A)
+  assert.equal(view.buckets[0].state.affection, 1)
+  assert.equal(view.buckets[0].review.sinceReview, 49)
+  assert.equal(view.buckets[0].review.threshold, 50)
+  assert.equal(view.buckets[0].memories.length, 2)
+  assert.equal(view.buckets[0].memories[0].mergedFrom, 0)
+  assert.equal(view.reviewThreshold, 50)
+
+  const other = (await ctx.bridge.buildState(QQ_B)).value
+  assert.equal(other.selectedUserKey, QQ_B)
+  assert.equal(other.buckets[0].state.affection, 4)
+  assert.equal(other.buckets[0].status, undefined)
+})
+
+test('设置页：动作按 bucketId 精确落到某个用户，不串桶', async () => {
+  const ctx = setup({ resolver: fakeResolver() })
+  const card = await seedTwoUsers(ctx)
+
+  await ctx.action('state.affection', { bucketId: `${QQ_A}::${card.id}`, delta: 1 })
+  assert.equal(ctx.store.read().states[`${QQ_A}::${card.id}`].affection, 2)
+  assert.equal(ctx.store.read().states[`${QQ_B}::${card.id}`].affection, 4)
+
+  await ctx.action('memory.delete', { bucketId: `${QQ_A}::${card.id}`, id: `m-${QQ_A}-1` })
+  assert.equal(ctx.store.read().memories[`${QQ_A}::${card.id}`].length, 1)
+  assert.equal(ctx.store.read().memories[`${QQ_B}::${card.id}`].length, 2)
+
+  await ctx.action('memory.clear', { bucketId: `${QQ_A}::${card.id}` })
+  assert.deepEqual(ctx.store.read().memories[`${QQ_A}::${card.id}`], [])
+  assert.equal(ctx.store.read().reviews[`${QQ_A}::${card.id}`].sinceReview, 0, '清空记忆要把复盘进度归零')
+  assert.equal(ctx.store.read().memories[`${QQ_B}::${card.id}`].length, 2)
+})
+
+test('设置页：user.select 记住选择；删除卡片时清掉所有用户的桶', async () => {
+  const ctx = setup({ resolver: fakeResolver() })
+  const card = await seedTwoUsers(ctx)
+  await ctx.action('user.select', { userKey: QQ_B })
+  assert.equal(ctx.store.read().ui.lastUserKey, QQ_B)
+  assert.equal((await ctx.bridge.buildState()).value.selectedUserKey, QQ_B)
+
+  await ctx.action('card.delete', { id: card.id })
+  const snapshot = ctx.store.read()
+  for (const bucket of [`${QQ_A}::${card.id}`, `${QQ_B}::${card.id}`]) {
+    assert.equal(snapshot.states[bucket], undefined)
+    assert.equal(snapshot.memories[bucket], undefined)
+    assert.equal(snapshot.reviews[bucket], undefined)
+  }
+  assert.equal(snapshot.sessions.s1.cardId, 'default', '会话回落到默认卡')
+  assert.equal(snapshot.sessions.s1.userKey, QQ_A, '用户身份不变')
+})
+
+test('设置页：记忆复盘动作接到 analyzer；未挂载时给出可读错误', async () => {
+  const reviews = []
+  const analyzer = {
+    async reviewBucket(bucketId, options) {
+      reviews.push([bucketId, options])
+      return { status: 'applied', before: 6, after: 4, dropped: 1, merged: 1, compressed: 2, reason: '整理' }
+    },
+  }
+  const ctx = setup({ resolver: fakeResolver(), analyzer })
+  const card = await seedTwoUsers(ctx)
+  const result = await ctx.action('memory.review', { bucketId: `${QQ_A}::${card.id}` })
+  assert.equal(result.ok, true)
+  assert.equal(result.value.before, 6)
+  assert.deepEqual(reviews, [[`${QQ_A}::${card.id}`, { manual: true }]])
+
+  const plain = setup()
+  const denied = await plain.action('memory.review', { bucketId: 'default' })
+  assert.equal(denied.ok, false)
+  assert.equal(denied.code, 'review-unavailable')
+})
+
+test('设置页：缺少 qqbot 映射时仍然只有本机桶，并如实标注', async () => {
+  const ctx = setup()
+  await ctx.store.mutate((snapshot) => {
+    snapshot.sessions.s1 = { sessionId: 's1', cardId: 'default', lastMessageAt: 10 }
+    return snapshot
+  })
+  const view = (await ctx.bridge.buildState()).value
+  assert.equal(view.users.length, 1)
+  assert.equal(view.users[0].isLocal, true)
+  assert.equal(view.selectedUserKey, 'local')
+  assert.equal(view.isolation.enabled, true, '没有 resolver 不等于用户关闭了隔离')
+  assert.equal(view.isolation.available, false)
+  assert.ok(view.isolation.note.includes('未接入'))
+})
+
+test('档位文案属于人设：改一次所有用户共享，不再按用户各存一份', async () => {
+  const ctx = setup({ resolver: fakeResolver() })
+  const card = await seedTwoUsers(ctx)
+  const tiers = { 0: '所有用户共享的文案', 4: '共享的相恋文案' }
+  const saved = await ctx.action('state.setTiers', { cardId: card.id, tiers })
+  assert.equal(saved.ok, true)
+  assert.equal(ctx.store.read().cards[0].tiers[0], '所有用户共享的文案')
+  assert.equal(ctx.store.read().states[`${QQ_A}::${card.id}`].tiers, null, '状态桶不再存文案')
+
+  const viewA = (await ctx.bridge.buildState(QQ_A)).value
+  const viewB = (await ctx.bridge.buildState(QQ_B)).value
+  assert.equal(viewA.buckets[0].tiers[0], '所有用户共享的文案')
+  assert.equal(viewB.buckets[0].tiers[0], '所有用户共享的文案')
+  assert.ok(viewB.buckets[0].state.tierText.includes('共享的相恋文案'), '用户 B 的好感 4 档也用同一份卡文案')
+
+  // 默认桶的文案单独存在 ui.defaultTiers，同样所有用户共享。
+  await ctx.action('state.setTiers', { cardId: 'default', tiers: { 0: '默认桶文案' } })
+  const viewDefault = (await ctx.bridge.buildState(QQ_A)).value
+  assert.equal(viewDefault.buckets.find((bucket) => bucket.isDefault).tiers[0], '默认桶文案')
+})
+
+test('档位文案：卡片不存在时拒绝，不会静默写到默认桶', async () => {
+  const ctx = setup({ resolver: fakeResolver() })
+  const result = await ctx.action('state.setTiers', { cardId: 'card_missing', tiers: { 0: 'x' } })
+  assert.equal(result.ok, false)
+  assert.equal(result.code, 'card-not-found')
+  assert.equal(ctx.store.read().ui.defaultTiers, null)
+})
+
+test('设置页：拿着已删除卡片的 bucketId 操作时明确报错，不静默改默认桶', async () => {
+  const ctx = setup({ resolver: fakeResolver() })
+  const card = await seedTwoUsers(ctx)
+  await ctx.store.mutate((snapshot) => {
+    snapshot.memories[`${QQ_A}::default`] = [{ id: 'd1', content: '默认桶记忆', createdAt: 1 }]
+    return snapshot
+  })
+  const stale = `${QQ_A}::card_gone`
+  for (const [type, payload] of [
+    ['memory.clear', { bucketId: stale }],
+    ['memory.delete', { bucketId: stale, id: 'x' }],
+    ['state.affection', { bucketId: stale, delta: 1 }],
+    ['memory.review', { bucketId: stale }],
+  ]) {
+    const result = await ctx.action(type, payload)
+    assert.equal(result.ok, false, `${type} 必须拒绝失效桶`)
+    assert.equal(result.code, 'bucket-not-found', `${type} 的错误码`)
+  }
+  const snapshot = ctx.store.read()
+  assert.equal(snapshot.memories[`${QQ_A}::default`].length, 1, '默认桶未被误清')
+  assert.equal(snapshot.states[`${QQ_A}::default`], undefined, '失效操作不应顺手创建默认桶状态')
+
+  const byCard = await ctx.action('state.affection', { cardId: 'card_gone', delta: 1 })
+  assert.equal(byCard.code, 'bucket-not-found')
+  assert.ok(card.id)
+})
+
+test('关闭隔离后：默认回到本机桶，但旧用户的桶仍列出来可查看/清理', async () => {
+  const off = { ...fakeResolver(), enabled: false, available: false, resolveSessionUser: () => undefined, listUsers: () => [] }
+  const ctx = setup({ resolver: off })
+  const card = await seedTwoUsers(ctx)
+  await ctx.store.mutate((snapshot) => {
+    for (const record of Object.values(snapshot.sessions)) record.userKey = 'local'
+    snapshot.ui.lastUserKey = QQ_A
+    return snapshot
+  })
+  const view = (await ctx.bridge.buildState()).value
+  assert.equal(view.selectedUserKey, 'local', '关闭隔离时即使上次选的是 QQ 用户也默认本机桶')
+  const users = view.users.map((entry) => entry.userKey)
+  assert.ok(users.includes(QQ_A), '旧用户桶仍要出现在下拉框')
+  assert.ok(users.includes(QQ_B))
+  assert.ok(view.buckets.every((bucket) => bucket.userKey === 'local'))
+
+  const oldView = (await ctx.bridge.buildState(QQ_A)).value
+  assert.equal(oldView.selectedUserKey, QQ_A)
+  assert.equal(oldView.buckets[0].state.affection, 1)
+
+  const cleared = await ctx.action('memory.clear', { bucketId: `${QQ_A}::${card.id}` })
+  assert.equal(cleared.ok, true, '关闭隔离后仍然可以清理旧桶')
+  assert.deepEqual(ctx.store.read().memories[`${QQ_A}::${card.id}`], [])
+})
+
+test('档位文案：从 v2 旧数据升级后，「恢复默认」真的能清掉（不会被迁移顶回来）', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-tier-reset-'))
+  fs.writeFileSync(
+    path.join(dir, 'store.json'),
+    JSON.stringify({
+      version: 2,
+      cards: [{ id: 'card_a', name: 'A', body: '' }],
+      ui: { activeCardId: 'card_a' },
+      states: {
+        card_a: { affection: 2, emotion: 2, tiers: { 2: '旧版自定义档位' } },
+        default: { affection: 0, emotion: 2, tiers: { 0: '默认旧文案' } },
+      },
+    }),
+    'utf8',
+  )
+  const store = createStore({ dir })
+  const bridge = createBridge({ store, dir, credentials: { describe: async () => ({}) } })
+  const before = (await bridge.buildState()).value
+  assert.ok(before.buckets[0].state.tierText.includes('旧版自定义档位'))
+
+  await bridge.action({ type: 'state.resetTiers', payload: { cardId: 'card_a' } })
+  const after = (await bridge.buildState()).value
+  assert.equal(after.buckets[0].tiers[2], DEFAULT_TIER_TEXTS[2], '恢复默认要真的生效')
+  assert.equal(store.read().cards[0].tiers, null)
+
+  await bridge.action({ type: 'state.resetTiers', payload: { cardId: 'default' } })
+  assert.equal(store.read().ui.defaultTiers, null)
+  assert.equal((await bridge.buildState()).value.buckets.at(-1).tiers[0], DEFAULT_TIER_TEXTS[0])
 })

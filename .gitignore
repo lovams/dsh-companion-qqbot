@@ -10,6 +10,14 @@ build/
 *.tmp
 *.bak
 
+# 本机跑真实 TTS 生成的演示音频（只用于试听，不随仓库发布）
+demo/
+
+# Python 测试样例的运行缓存
+__pycache__/
+*.pyc
+*.pyo
+
 # 打包产物（npm pack / 手工压缩）
 *.tgz
 *.zip

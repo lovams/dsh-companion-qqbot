@@ -420,3 +420,234 @@ test('好感封顶：普通正向对话到 3 不再上涨，明牌表白才进�
   const hold = await run(4, { affectionDelta: 1, emotionDelta: 0, relationship: 'confessed' })
   assert.equal(hold.state.affection, 4, '确认关系后普通对话不再自动叠到 5')
 })
+// ── 多用户 + 记忆复盘（0.4.0） ─────────────────────────────────────────────
+
+const QQBOT_USER = 'qqbot:1905946485:c2c:582605D2E15E279BE9829FCFEB285B17'
+const qqBucket = (cardId = 'default') => `${QQBOT_USER}::${cardId}`
+
+test('多用户：分析结果落到「会话用户 + 卡片」的桶，本机桶不动', async () => {
+  const ctx = setup()
+  await ctx.store.mutate((snapshot) => {
+    snapshot.states.default = { ...initialState(0, () => 0.5), affection: 0, emotion: 2, dayKey: '2026-11-28' }
+    snapshot.sessions.s1 = {
+      ...dueRecord(),
+      userKey: QQBOT_USER,
+      cursor: 0,
+      pendingSeq: 12,
+      userCount: 1,
+      assistantCount: 1,
+      lastMessageAt: ctx.now,
+    }
+    return snapshot
+  })
+  const result = await ctx.analyzer.analyzeSession(dueRecord({ userKey: QQBOT_USER }))
+  assert.equal(result.status, 'applied')
+  const snapshot = ctx.store.read()
+  assert.equal(snapshot.states.default.affection, 0, '本机桶不受 QQ 用户分析影响')
+  assert.equal(snapshot.states[qqBucket()].affection, 1)
+  assert.deepEqual(
+    snapshot.memories[qqBucket()].map((entry) => entry.content),
+    ['对方喜欢猫'],
+  )
+  assert.equal(snapshot.memories.default, undefined)
+  assert.equal(snapshot.reviews[qqBucket()].sinceReview, 1, '新增 1 条记忆要累加复盘进度')
+  assert.equal(snapshot.logs[qqBucket()].length, 1)
+})
+
+test('多用户：会话的 cardId 已删除时回落到同一用户的默认桶', async () => {
+  const ctx = setup()
+  await ctx.store.mutate((snapshot) => {
+    snapshot.sessions.s1 = {
+      ...dueRecord(),
+      userKey: QQBOT_USER,
+      cardId: 'card_missing',
+      cursor: 0,
+      pendingSeq: 12,
+      userCount: 1,
+      assistantCount: 1,
+      lastMessageAt: ctx.now,
+    }
+    return snapshot
+  })
+  const result = await ctx.analyzer.analyzeSession(dueRecord({ userKey: QQBOT_USER, cardId: 'card_missing' }))
+  assert.equal(result.status, 'applied')
+  assert.ok(ctx.store.read().states[qqBucket()])
+})
+
+function seedMemories(ctx, bucketId, count) {
+  return ctx.store.mutate((snapshot) => {
+    snapshot.memories[bucketId] = Array.from({ length: count }, (_, index) => ({
+      id: `mem${index}`,
+      card: bucketId.split('::').pop(),
+      content: `事实${index}`,
+      createdAt: 1000 + index,
+    }))
+    return snapshot
+  })
+}
+
+test('记忆复盘：请求独立、输出应用、进度清零、按用户桶隔离', async () => {
+  const reviewJson = JSON.stringify({
+    drop: ['m2'],
+    merge: [{ ids: ['m1', 'm3'], content: '对方喜欢猫，也住在杭州' }],
+    reason: '合并重复、删除临时行为',
+  })
+  const ctx = setup({ responder: () => reviewJson })
+  const bucket = qqBucket('card_a')
+  await ctx.store.mutate((snapshot) => {
+    snapshot.cards.push({ id: 'card_a', name: '小满', body: '你是小满。', createdAt: 1, updatedAt: 1 })
+    snapshot.memories[bucket] = [
+      { id: 'a', card: 'card_a', content: '对方喜欢猫', createdAt: 1 },
+      { id: 'b', card: 'card_a', content: '对方今天吃了火锅', createdAt: 2 },
+      { id: 'c', card: 'card_a', content: '对方住在杭州', createdAt: 3 },
+      { id: 'd', card: 'card_a', content: '对方养了一只橘猫', createdAt: 4 },
+      { id: 'e', card: 'card_a', content: '对方明天要出差', createdAt: 5 },
+    ]
+    snapshot.reviews[bucket] = { sinceReview: 50 }
+    return snapshot
+  })
+
+  const result = await ctx.analyzer.reviewBucket(bucket, { manual: true })
+  assert.equal(result.status, 'applied')
+  assert.equal(result.before, 5)
+  assert.equal(result.after, 3)
+  const call = ctx.stream.calls[0]
+  assert.ok(String(call.system).includes('长期记忆整理器'))
+  assert.equal(call.temperature, 0.2)
+  assert.ok(call.messages[0].content[0].text.includes('m1. 对方喜欢猫'))
+  assert.ok(call.messages[0].content[0].text.includes('名称：小满'))
+
+  const snapshot = ctx.store.read()
+  const contents = snapshot.memories[bucket].map((entry) => entry.content)
+  assert.ok(contents.includes('对方喜欢猫，也住在杭州'))
+  assert.equal(contents.includes('对方今天吃了火锅'), false)
+  assert.equal(snapshot.reviews[bucket].sinceReview, 0, '复盘成功即清零')
+  assert.equal(snapshot.reviews[bucket].lastReviewOk, true)
+  assert.equal(snapshot.reviews[bucket].lastBefore, 5)
+  assert.equal(snapshot.reviews[bucket].lastAfter, 3)
+  assert.equal(snapshot.reviews[bucket].lastDropped, 1)
+  assert.equal(snapshot.reviews[bucket].lastMerged, 1)
+  assert.equal(snapshot.reviews[bucket].lastCompressed, 1)
+  assert.equal(snapshot.memories.default, undefined, '不能写到本机桶')
+})
+
+test('记忆复盘：复盘期间新增的记忆保留，进度只扣掉看过的条数', async () => {
+  const ctx = setup({
+    responder: () => async () => {
+      await ctx.store.mutate((snapshot) => {
+        const bucket = qqBucket()
+        if (!snapshot.memories[bucket]) snapshot.memories[bucket] = []
+        snapshot.memories[bucket].push({ id: 'new', content: '对方刚说下周搬家', createdAt: 999 })
+        snapshot.reviews[bucket] = { sinceReview: 51 }
+        return snapshot
+      })
+      return JSON.stringify({ drop: ['m2'], merge: [], reason: '删除临时行为' })
+    },
+  })
+  const bucket = qqBucket()
+  await ctx.store.mutate((snapshot) => {
+    snapshot.memories[bucket] = [
+      { id: 'a', content: '事实一', createdAt: 1 },
+      { id: 'b', content: '事实二', createdAt: 2 },
+      { id: 'c', content: '事实三', createdAt: 3 },
+      { id: 'd', content: '事实四', createdAt: 4 },
+      { id: 'e', content: '事实五', createdAt: 5 },
+    ]
+    snapshot.reviews[bucket] = { sinceReview: 50 }
+    return snapshot
+  })
+  const result = await ctx.analyzer.reviewBucket(bucket, { manual: true })
+  assert.equal(result.status, 'applied')
+  const snapshot = ctx.store.read()
+  assert.deepEqual(
+    snapshot.memories[bucket].map((entry) => entry.id),
+    ['a', 'c', 'd', 'e', 'new'],
+  )
+  assert.equal(snapshot.reviews[bucket].sinceReview, 1, '复盘期间新增的 1 条留到下一轮')
+})
+
+test('记忆复盘：模型输出非法时重试一次，仍失败则退避且不动记忆', async () => {
+  const ctx = setup({ responder: () => '不是 JSON' })
+  const bucket = qqBucket()
+  await seedMemories(ctx, bucket, 5)
+  const result = await ctx.analyzer.reviewBucket(bucket, { manual: true })
+  assert.equal(result.status, 'invalid-output')
+  assert.equal(ctx.stream.calls.length, 2, '第一次请求 + 一次重试')
+
+  const snapshot = ctx.store.read()
+  assert.equal(snapshot.memories[bucket].length, 5, '失败不动记忆')
+  const review = snapshot.reviews[bucket]
+  assert.equal(review.lastReviewOk, false)
+  assert.ok(review.lastReviewReason.includes('合法 JSON'))
+  assert.ok(review.nextAttemptAt > ctx.now)
+  assert.equal(review.failCount, 1)
+})
+
+test('记忆复盘：手动复盘不受「空闲分析」开关影响，自动复盘受它影响', async () => {
+  const reviewJson = JSON.stringify({ drop: ['m2'], merge: [], reason: '整理' })
+  const ctx = setup({ responder: () => reviewJson })
+  const bucket = qqBucket()
+  await seedMemories(ctx, bucket, 5)
+  await ctx.store.mutate((snapshot) => {
+    snapshot.reviews[bucket] = { sinceReview: 50 }
+    snapshot.ui.analysis.enabled = false
+    return snapshot
+  })
+  assert.deepEqual(await ctx.analyzer.reviewDue(), { due: 0, applied: 0, skipped: 0 })
+  const manual = await ctx.analyzer.reviewBucket(bucket, { manual: true })
+  assert.equal(manual.status, 'applied')
+})
+
+test('记忆复盘：reviewDue 只跑到期且未退避的桶', async () => {
+  const ctx = setup({ responder: () => JSON.stringify({ drop: [], merge: [], reason: '都不错' }) })
+  const dueBucket = qqBucket()
+  const waitBucket = `${QQBOT_USER}::card_b`
+  await ctx.store.mutate((snapshot) => {
+    snapshot.cards.push({ id: 'card_b', name: 'B', body: '', createdAt: 1, updatedAt: 1 })
+    for (const bucket of [dueBucket, waitBucket]) {
+      snapshot.memories[bucket] = [
+        { id: 'a', content: '甲', createdAt: 1 },
+        { id: 'b', content: '乙', createdAt: 2 },
+      ]
+    }
+    snapshot.reviews[dueBucket] = { sinceReview: 50 }
+    snapshot.reviews[waitBucket] = { sinceReview: 50, nextAttemptAt: ctx.now + 1000 }
+    return snapshot
+  })
+  const outcome = await ctx.analyzer.reviewDue({ limit: 5 })
+  assert.equal(outcome.due, 1)
+  assert.equal(outcome.applied, 1)
+  assert.equal((await ctx.analyzer.reviewDue({ limit: 5 })).due, 0)
+})
+
+test('记忆复盘：卡片已删除的桶不再发请求、不写复盘状态', async () => {
+  const ctx = setup({ responder: () => JSON.stringify({ drop: [], merge: [], reason: '' }) })
+  const bucket = qqBucket('card_missing')
+  await ctx.store.mutate((snapshot) => {
+    snapshot.memories[bucket] = [{ id: 'a', content: '甲', createdAt: 1 }]
+    snapshot.reviews[bucket] = { sinceReview: 50 }
+    return snapshot
+  })
+  assert.deepEqual(await ctx.analyzer.reviewDue(), { due: 0, applied: 0, skipped: 0 })
+  const manual = await ctx.analyzer.reviewBucket(bucket, { manual: true })
+  assert.equal(manual.status, 'missing')
+  assert.equal(ctx.stream.calls.length, 0)
+})
+
+test('记忆复盘：小桶（3 条）手动复盘可以真的删一条，不白跑也不写失败退避', async () => {
+  const ctx = setup({ responder: () => JSON.stringify({ drop: ['m2'], merge: [], reason: '删临时小事' }) })
+  const bucket = qqBucket()
+  await ctx.store.mutate((snapshot) => {
+    snapshot.memories[bucket] = [
+      { id: 'a', content: '稳定偏好', createdAt: 1 },
+      { id: 'b', content: '今天吃了火锅', createdAt: 2 },
+      { id: 'c', content: '住在杭州', createdAt: 3 },
+    ]
+    snapshot.reviews[bucket] = { sinceReview: 50 }
+    return snapshot
+  })
+  const result = await ctx.analyzer.reviewBucket(bucket, { manual: true })
+  assert.equal(result.status, 'applied')
+  assert.equal(result.after, 2)
+  assert.equal(ctx.store.read().reviews[bucket].failCount, 0)
+})

@@ -327,7 +327,8 @@ test('语音页：自定义厂商可以新建多家，只留音色/API-KEY 与�
   const { tree } = renderTab(view, 'voice')
   const nodes = flatten(tree)
   const rendered = JSON.stringify(nodes, (key, value) => (typeof value === 'function' ? `[fn:${key}]` : value))
-  assert.ok(rendered.includes('＋ 新建自定义厂商'), '要能再建一家')
+  assert.ok(rendered.includes('＋ 新建脚本厂商'), '要能再建一家脚本厂商')
+  assert.ok(rendered.includes('＋ JSON 模板'), '也要能建 JSON 模板厂商')
   assert.ok(rendered.includes('保存 JSON'))
   assert.ok(rendered.includes('填入示例'))
   assert.ok(rendered.includes('删除该厂商'))
@@ -336,6 +337,39 @@ test('语音页：自定义厂商可以新建多家，只留音色/API-KEY 与�
   const areas = nodes.filter((node) => node.type === 'textarea')
   assert.equal(areas.length, 1, '自定义厂商只保留一个 JSON 文本框')
   assert.ok(String(areas[0].props.value).includes('endpoint'), '预填模板应带 endpoint')
+  assert.equal(rendered.includes('undefined'), false)
+})
+
+test('语音页：脚本厂商显示解释器、超时、代码编辑器与检测按钮', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-voice-script-'))
+  const store = createStore({ dir })
+  const credentials = { describe: async () => ({ configured: false }), set: async () => {}, unset: async () => {} }
+  const bridge = createBridge({ store, dir, credentials })
+  const created = await bridge.action({ type: 'voice.vendor.create', payload: { kind: 'script' } })
+  await store.mutate((snapshot) => {
+    snapshot.ui.voice = { ...snapshot.ui.voice, enabled: true, mode: 'default', script: created.value.script }
+    return snapshot
+  })
+  const view = (await bridge.buildState()).value
+  const vendor = view.voice.vendors[0]
+  assert.equal(vendor.kind, 'script', '新建时要按脚本类型保存')
+  assert.ok(vendor.script.code.includes('import'), '脚本厂商要预填一份可改的模板')
+  assert.ok(vendor.scriptPath.endsWith('.py') || vendor.scriptPath.endsWith('.mjs'))
+
+  const { tree } = renderTab(view, 'voice')
+  const nodes = flatten(tree)
+  const rendered = JSON.stringify(nodes, (key, value) => (typeof value === 'function' ? `[fn:${key}]` : value))
+  assert.ok(rendered.includes('保存脚本'))
+  assert.ok(rendered.includes('检测环境'))
+  assert.ok(rendered.includes('填入自检'))
+  assert.ok(rendered.includes('从本机文件导入'), '要能把已有的 .py 文件读进来')
+  assert.ok(rendered.includes('stdin 收到'), '要说明脚本契约')
+  assert.ok(rendered.includes('不是沙箱'), '要明确安全边界')
+  assert.ok(rendered.includes('已检测'), '要列出检测到的解释器')
+  const areas = nodes.filter((node) => node.type === 'textarea')
+  assert.equal(areas.length, 1, '脚本厂商只显示一个代码框')
+  assert.ok(String(areas[0].props.value).includes('import'), '代码框要显示模板源码')
+  assert.equal(rendered.includes('保存 JSON'), false, '脚本模式不应显示 JSON 保存按钮')
   assert.equal(rendered.includes('undefined'), false)
 })
 
@@ -376,4 +410,70 @@ test('表情包页：开关、目录、图片列表与「不联网」提示都�
   assert.ok(rendered.includes('可读取：1 张'))
   assert.ok(rendered.includes('联网获取：未开启'), '本版要如实说明不联网')
   assert.equal(rendered.includes('undefined'), false)
+})
+// ── 多用户 / 记忆复盘（0.4.0） ─────────────────────────────────────────────
+
+test('状态页：用户选择器、隔离说明与记忆复盘面板都在', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-client-user-'))
+  const store = createStore({ dir })
+  const QQ = 'qqbot:1905946485:c2c:582605D2E15E279BE9829FCFEB285B17'
+  const resolver = {
+    enabled: true,
+    available: true,
+    dataDir: '/tmp/dsh-qqbot',
+    resolveSessionUser: () => QQ,
+    listUsers: () => [{ userKey: QQ, label: 'QQ 用户 · 小明', scope: 'c2c', appId: '1', peerId: 'A', nickname: '小明' }],
+    describeUser: (key) =>
+      key === QQ
+        ? { userKey: key, label: 'QQ 用户 · 小明', scope: 'c2c', peerId: 'A', nickname: '小明' }
+        : { userKey: key, label: '本机 / 未识别', scope: 'local', peerId: '', nickname: '' },
+  }
+  const credentials = { describe: async () => ({ configured: false }), set: async () => {}, unset: async () => {} }
+  const bridge = createBridge({ store, dir, credentials, resolver })
+  await bridge.action({ type: 'card.create', payload: { name: '小满', body: '你是小满。' } })
+  const card = store.read().cards[0]
+  await store.mutate((snapshot) => {
+    const bucket = `${QQ}::${card.id}`
+    snapshot.states[bucket] = { affection: 2, emotion: 1, broken: false, dayKey: '2026-12-11', tiers: null }
+    snapshot.memories[bucket] = [
+      { id: 'm1', card: card.id, content: '对方喜欢猫', createdAt: 1, mergedFrom: 2 },
+      { id: 'm2', card: card.id, content: '对方住在杭州', createdAt: 2 },
+    ]
+    snapshot.reviews[bucket] = { sinceReview: 50, reviewCount: 2, lastReviewAt: 1000, lastBefore: 5, lastAfter: 3, lastDropped: 1, lastMerged: 1, lastCompressed: 2 }
+    snapshot.sessions.s1 = { sessionId: 's1', cardId: card.id, userKey: QQ, im: true, lastMessageAt: 500 }
+    return snapshot
+  })
+  const view = (await bridge.buildState()).value
+  const { tree } = renderTab(view, 'state')
+  const nodes = flatten(tree)
+  const text = collectText(tree).join('\n')
+
+  assert.ok(text.includes('数据用户'))
+  assert.ok(text.includes('QQ 用户 · 小明'))
+  assert.ok(text.includes('已隔离'))
+  assert.ok(text.includes('群聊按群隔离'))
+  assert.ok(text.includes('记忆复盘'))
+  assert.ok(text.includes('待复盘'))
+  assert.ok(text.includes('立即复盘'))
+  assert.ok(text.includes('合并 2 条'))
+  assert.ok(text.includes('5 → 3 条'))
+  assert.equal(text.includes('undefined'), false)
+
+  const selects = nodes.filter((node) => node.type === 'select')
+  assert.ok(selects.length >= 1, '至少要有用户下拉框')
+})
+
+test('状态页：没有 qqbot 映射时显示「本机桶」与缺失提示', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-client-local-'))
+  const store = createStore({ dir })
+  const credentials = { describe: async () => ({ configured: false }), set: async () => {}, unset: async () => {} }
+  const bridge = createBridge({ store, dir, credentials })
+  const view = (await bridge.buildState()).value
+  const { tree } = renderTab(view, 'state')
+  const text = collectText(tree).join('\n')
+  assert.ok(text.includes('本机 / 未识别'))
+  assert.ok(text.includes('本机桶'))
+  assert.ok(text.includes('model-prefs.json'))
+  assert.ok(text.includes('记忆复盘'))
+  assert.equal(text.includes('undefined'), false)
 })
