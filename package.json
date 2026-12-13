@@ -1,6 +1,6 @@
 {
   "name": "dsh-companion-qqbot",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "伴侣模式：为 DeepSeek Harness 增加带人设卡、好感度、关系破裂、每日情绪、长期记忆（含定期复盘）、多用户隔离与表情包/语音的伴侣 agent 预设。",
   "type": "module",
   "main": "./index.js",
@@ -38,7 +38,7 @@
   },
   "engines": {
     "node": ">=20",
-    "dsh": "^0.2.2-rc.3"
+    "dsh": "^0.2.2-rc.3 || ^0.3.0-rc.1"
   },
   "scripts": {
     "test": "node --test test/*.test.mjs"
@@ -51,16 +51,17 @@
       "platform": "web"
     },
     "engines": {
-      "dsh": "^0.2.2-rc.3"
+      "dsh": "^0.2.2-rc.3 || ^0.3.0-rc.1"
     },
     "compatibility": {
       "dshReleases": {
         "0.2.2-rc.1": "unverified",
         "0.2.2-rc.2": "unverified",
         "0.2.2-rc.3": "compatible",
-        "0.2.3-alpha.4": "compatible"
+        "0.2.3-alpha.4": "compatible",
+        "0.3.0-rc.1": "compatible"
       },
-      "note": "0.2.3-alpha.4 已验证（2026-12-10）：宿主插件挂载、设置页桥读写（无凭据 401，带 cookie 200）、companion_speak / companion_sticker 按开关注册与注销（离线用例）。0.2.2-rc.3 已实测可用（2026-12-10，用户实测，安装与基本使用正常），engines.dsh 下界为 ^0.2.2-rc.3；0.2.2-rc.1 没有设置页所需的路由 auth 准入，且预设挂了 rc.1 不存在的 @deepseek-ai/dsh-tool-office，不兼容；0.2.2-rc.2 未单独实测。0.3.0 增加的表情包工具、好感 4/5 档、MiniMax 与多自定义厂商（JSON 模板）都只用到既有宿主能力；0.4.0 的多用户隔离只读 qqbot 的 model-prefs.json，记忆复盘使用既有的 llm.stream（tools.register / systemPrompt.section / 自建 webServer 设置桥 / credentials / llm.stream）。0.4.1 在 0.4.0 基础上增加脚本适配器，用 node:child_process 在本机跑用户自己提交的 Python / Node 适配脚本，不新增宿主能力要求。宿主大版本升级后请重新验收。"
+      "note": "0.3.0-rc.1 已验证（2026-12-13）：engines.dsh 从 ^0.2.2-rc.3 扩到 ^0.2.2-rc.3 || ^0.3.0-rc.1（^0.2.x 的上界是 <0.3.0-0，升级宿主后会被判 incompatible-version）。对照 0.3.0-rc.1 逐一核对了插件用到的宿主契约：tools.register（单参、返回 disposer）、systemPrompt.section、host WebServer 的 register({kind,path,auth,handler})、credentials 的 resolve/describe/set/unset、llm.stream(GenerateOptions)、agentDefaultModel.currentSelection()、agent/created、agent/pre-step（kind='enter' 的 decision.messages）、session/event（session,event）、会话 header 的 agentPreset/origin、ToolDefinition 的 output.render 与 presentCall、客户端 settings.section 槽位（label 可传字符串）与 window.__ModuleLoader__.load({id,factory})；cordis.patch.yml 引用的 13 个宿主包（persona / agent-preset / agent-instructions / tool-bash / tool-pwsh / tool-fs / tool-fs-search / tool-schedule / compaction-basic / command-compact / tool-result-pruner / tool-web / tool-present）及其 maxBytes、prefix、applyPatch、sampleOverCapGlobResults、enableRunInBackground、promoteOnTimeout、thresholdChars 等配置键全部仍在。v0.2.3-alpha.4 与 v0.3.0-alpha.1 两份升级指南的条目只有 rewind 移除、ctx.agents、执行主机改名、sessionPanelActivities 改名等，均不在本插件使用范围内。改完版本声明后在本机 0.3.0-rc.1 上热启用：bundle 报 applied（无需重启），宿主侧 companion-mode 条目已挂载、preset-companion 已注册（Config schema 就绪）、客户端 settings.section 槽位出现 active 的 companion-mode-client 页面；另有 335 个离线用例通过。0.2.3-alpha.4 / 0.2.2-rc.3 的历史验证记录保留：0.2.3-alpha.4 宿主插件挂载与设置页桥读写（无凭据 401、带 cookie 200）已实测；0.2.2-rc.3 为用户实测可用；0.2.2-rc.1 没有设置页所需的路由 auth 准入，且预设挂了 rc.1 不存在的 @deepseek-ai/dsh-tool-office，不兼容；0.2.2-rc.2 未单独实测。0.3.0 / 0.4.0 / 0.4.1 的功能（表情包工具、好感 4/5 档、多厂商语音、多用户隔离、记忆复盘、脚本适配器）都只用到上述既有宿主能力，没有新增要求。宿主大版本升级后请重新验收。"
     }
   }
 }

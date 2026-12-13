@@ -23,7 +23,7 @@
 
 装好后，新建会话会多出 **「伴侣模式」** 预设，设置里多出 **「伴侣模式」** 一栏（人设卡 / 状态与记忆 / 回复 / 表情包 / 语音 / 空闲分析）。如果 profile 里还装了官方 QQ Bot 插件，它也能直接收消息、发消息、发语音和表情包。
 
-> 版本 0.4.1（0.4.0 多用户隔离/记忆复盘 + 脚本适配器） · MIT 协议 · 代码基线在 DSH **0.2.3-alpha.4** 与 **0.2.2-rc.3** 验证 · 0.4.1 的脚本适配器在 WSL + Python 3.13 / Node 24 上验过子进程链路，真实厂商仍需你填 key 后点「试听」确认（见 [STATE.md](./STATE.md) 第 11 节）；0.4.0 的多用户隔离与记忆复盘为离线验证，真实双用户 / 群聊链路待人工验收 · 仓库 [lovams/dsh-companion-qqbot](https://github.com/lovams/dsh-companion-qqbot)
+> 版本 0.4.2（适配 DSH 0.3.0-rc.1） · MIT 协议 · 代码基线在 DSH **0.3.0-rc.1** 验证，并保留 **0.2.3-alpha.4** / **0.2.2-rc.3** 的历史验证记录 · 0.4.2 只改版本声明与文档：`engines.dsh` 从 `^0.2.2-rc.3` 扩到 `^0.2.2-rc.3 || ^0.3.0-rc.1`（旧的 `^0.2.x` 上界是 `<0.3.0-0`，宿主升到 0.3 后会被判 `incompatible-version`），宿主契约逐项核对未见变化，335 个离线用例通过（见 [STATE.md](./STATE.md) 第 12 节） · 0.4.1 的脚本适配器在 WSL + Python 3.13 / Node 24 上验过子进程链路，真实厂商仍需你填 key 后点「试听」确认（第 11 节）；0.4.0 的多用户隔离与记忆复盘为离线验证，真实双用户 / 群聊链路待人工验收 · 仓库 [lovams/dsh-companion-qqbot](https://github.com/lovams/dsh-companion-qqbot)
 >
 > 多用户隔离按 QQ 用户 / 群自动生效（见[多用户隔离](#多用户隔离)）；人设卡与档位文案仍是全局一份。本插件代码由 DeepSeek 编写。
 
@@ -33,7 +33,7 @@
 
 | 需要 | 说明 |
 | --- | --- |
-| **DSH 0.2.2-rc.3 或更新** | 0.2.3-alpha.4 与 0.2.2-rc.3 都已验证（后者为用户实测；这是代码基线的安装与基本使用验证，0.4.0 新功能的验收范围见顶部说明）。0.2.2-rc.2 及更旧不在支持范围：rc.1 没有设置页所需的宿主路由 `auth` 准入，且预设还挂了 rc.1 不存在的 `@deepseek-ai/dsh-tool-office`。版本太低会装不上，提示 `incompatible-version`。 |
+| **DSH 0.2.2-rc.3 或更新（含 0.3.x）** | 0.3.0-rc.1（2026-12-13 核对）、0.2.3-alpha.4、0.2.2-rc.3（用户实测）都已验证。`engines.dsh` 是 `^0.2.2-rc.3 || ^0.3.0-rc.1`：0.2.x 走前一分支，0.3.x 走后一分支，两个分支都要在，否则宿主会按 SemVer 判 `incompatible-version`。0.2.2-rc.2 及更旧不在支持范围：rc.1 没有设置页所需的宿主路由 `auth` 准入，且预设还挂了 rc.1 不存在的 `@deepseek-ai/dsh-tool-office`。版本太低会装不上。 |
 | **Git** | **只有从 GitHub 源码安装才需要**；npm 安装不需要。Windows 装 [Git for Windows](https://git-scm.com/download/win)，装完在终端敲 `git --version` 能出版本号就行。 |
 | **pnpm** | **界面安装不需要**（DSH 自带包管理器）。只有 Web 版 / 命令行安装需要 `pnpm` 在 PATH 里。 |
 | **网络** | npm 安装要能访问 npm registry；GitHub 源码安装要能打开 GitHub。装不上大多数是网络或 Git 的问题，见[出问题了](#出问题了)。 |
@@ -221,7 +221,7 @@ dsh plugin --profile web add "github:lovams/dsh-companion-qqbot"
 
 | 你看到的提示 | 意思 | 怎么办 |
 | --- | --- | --- |
-| 版本不兼容 / `incompatible-version` | 你的 DSH 比插件要求的旧 | 升级 DSH 到 0.2.2-rc.3 或更新。确实要强装见下方折叠 |
+| 版本不兼容 / `incompatible-version` | 你的 DSH 不在插件声明的范围内（比 0.2.2-rc.3 旧，或插件版本比你的宿主旧） | 先升级插件到最新版（0.4.2 起支持 0.3.x）；仍不兼容就升级 DSH 到 0.2.2-rc.3 或更新。确实要强装见下方折叠 |
 | 0.2.2-rc.1 或更旧的 DSH 上设置页打不开 / 预设加载失败 | rc.1 没有设置页所需的路由 `auth` 准入，且预设挂了 rc.1 不存在的 Office 包 | 升级到 0.2.2-rc.3 或更新；rc.1 不在支持范围 |
 | `already-installed` | 这个包已经装过了 | GitHub 源要更新就先卸载再装；npm 源用插件页的「更新」 |
 | 无法访问 GitHub / 连接 GitHub 超时 | 网络拉不到仓库 | 改用 npm 安装（不需要 GitHub），或挂代理后用本地目录 / 压缩包方式 |
@@ -243,13 +243,13 @@ dsh plugin --profile web add "github:lovams/dsh-companion-qqbot"
 <details>
 <summary>确实要跨版本强装（有崩溃风险，进阶）</summary>
 
-插件声明的 DSH 版本要求写在 `package.json` 的 `engines.dsh` 里（本版是 `^0.2.2-rc.3`）。运行版本不满足时，安装会被拦下来。只有你的 DSH 比 0.2.2-rc.3 还旧、确实要试，才需要版本豁免（官方术语 exemption）：
+插件声明的 DSH 版本要求写在 `package.json` 的 `engines.dsh` 里（本版是 `^0.2.2-rc.3 || ^0.3.0-rc.1`，即 0.2.2-rc.3 到 0.3.x）。运行版本不满足时，安装会被拦下来。只有你的 DSH 比 0.2.2-rc.3 还旧、或跑在 0.4 以上的未验证版本、确实要试，才需要版本豁免（官方术语 exemption）：
 
 ```bash
-dsh plugin --profile web allow-version dsh-companion-qqbot@0.4.1 --dsh-version 0.2.2-rc.1 --accept-risk
+dsh plugin --profile web allow-version dsh-companion-qqbot@0.4.2 --dsh-version 0.2.2-rc.1 --accept-risk
 ```
 
-把 `--dsh-version` 换成你**实际在跑**的那个 DSH 版本号。本插件在 `0.2.3-alpha.4` 与 `0.2.2-rc.3` 上验证过（代码基线的安装与基本使用），0.2.2-rc.2 及更旧属于未验证组合；0.4.0 新增的多用户隔离与记忆复盘目前是离线验证，见顶部说明。
+把 `--dsh-version` 换成你**实际在跑**的那个 DSH 版本号。本插件在 `0.3.0-rc.1`（2026-12-13 核对）、`0.2.3-alpha.4` 与 `0.2.2-rc.3` 上验证过，0.2.2-rc.2 及更旧属于未验证组合；0.4.0 新增的多用户隔离与记忆复盘目前是离线验证，见顶部说明。
 
 豁免只解决「安装被拦」这一件事：0.2.2-rc.1 没有新版设置页所需的宿主路由 `auth` 准入，即使强装，设置页也读不到数据；rc.1 还另有预设 Office 插件起不来的问题。这些都不在豁免范围内。豁免只对「这一个包 + 这一个 DSH 版本」生效，升级任一边都会重新拦截。强装可能崩溃或丢数据，只在你清楚风险时用。
 
@@ -635,11 +635,12 @@ stdin: {"text":"要念的文本","voice":"设置页的音色","tone":"语气指�
 
 ## 兼容性
 
+- **已验证（0.4.2 代码基线）**：DSH **0.3.0-rc.1**（2026-12-13；Node 24.24.0 / Linux Web 版）。这一版只动版本声明：把 `engines.dsh` 从 `^0.2.2-rc.3` 扩成 `^0.2.2-rc.3 || ^0.3.0-rc.1`，逐项核对了插件用到的宿主契约（工具注册、提示词片段、WebServer 路由与 `auth` 准入、凭据、`llm.stream`、`agent/created`、`agent/pre-step`、`session/event`、会话 header 的 `agentPreset`/`origin`、工具卡展示、客户端 `settings.section` 槽位与 `__ModuleLoader__` 包格式）以及 patch 引用的 13 个宿主包与全部配置键，均未变化；v0.2.3-alpha.4 与 v0.3.0-alpha.1 的升级指南条目（rewind 移除、`ctx.agents`、执行主机改名、`sessionPanelActivities` 改名等）都不涉及本插件。改完版本声明后在本机 0.3.0-rc.1 上热启用 bundle：`applied`（无需重启），宿主侧 `companion-mode` 条目已挂载、`preset-companion` 已注册、客户端 `settings.section` 槽位出现 active 的 `companion-mode-client`；另有 335 个离线用例通过。设置页点击、QQ 收发消息仍需重启 DSH 后人工确认。
 - **已验证（0.3.x 代码基线）**：DSH 0.2.3-alpha.4（Windows 桌面版与 Linux Web 版；Node 24.24.0）。宿主插件挂载、设置页桥（无凭据 401、带 cookie 200）已实测；六个标签页的内容都由同一份 state 返回，写操作与两个伴侣工具的开关注册/注销由离线用例覆盖。
 - **已验证（0.3.x 代码基线）**：DSH 0.2.2-rc.3（2026-12-10 用户实测，安装与基本使用正常）。安装下界即 `^0.2.2-rc.3`，兼容表已标 `compatible`；设置页用的路由 `auth` 准入从 rc.2 起就有。
 - **0.4.0 变化**：数据桶从「人设卡」扩成「用户::人设卡」，多用户隔离与记忆复盘都在插件内部完成 —— 只读 qqbot 的 `model-prefs.json` 与 `members-*.json`，不改 qqbot 代码、不新增依赖。`engines.dsh` 仍是 `^0.2.2-rc.3`，没有新增宿主能力要求，不需要 0.2.3。0.2.2 系列宿主上，提示词片段回调不带 `context.session` 时会用 `agent/created` 绑定当前会话，兼容声明不变。这两项新功能的 0.4.0 验收目前是**离线验证**（单测 + 假 ctx / 真实 store），真实双用户与群聊链路仍待人工验收。
 - **0.4.1 变化**：在 0.4.0 的多用户隔离与记忆复盘之上，自定义厂商新增「脚本适配器」—— 用户提交 Python / Node 代码，插件用 `node:child_process` 在本机子进程里执行，stdin 传请求、output 文件收音频。内置厂商仍走原来的纯 JS `fetch` 链路，不受影响；没有 Python 时新建厂商会自动选 Node。`engines.dsh` 仍为 `^0.2.2-rc.3`，不需要新的宿主能力。脚本不是沙箱，安全边界见「语音 → 自定义厂商」。
-- **未实测**：0.2.2-rc.2 及更旧；0.2.3-alpha.1 / alpha.2 / alpha.3（安装范围允许，但未实测；alpha.2 引入的 `tools.register` 单参变更正是本版适配的内容）；0.2.3 之后的版本。
+- **未实测**：0.2.2-rc.2 及更旧（不在 `engines.dsh` 范围内）；0.2.3-alpha.1 / alpha.2 / alpha.3（安装范围允许，但未实测；alpha.2 引入的 `tools.register` 单参变更正是本版适配的内容）；0.3.0-rc.1 之后的新版本（0.3.0 正式版 / 0.3.1+ / 0.4.x 均未实测，宿主大版本升级后请重新验收）。
 - **0.3.2 修复**：空闲分析此前会采集同一 profile 里的**所有**会话（只排除了 subagent），Web GUI 里的开发 / 调试对话也被写进了长期记忆。现在只采「伴侣模式」预设的会话，并默认只采 QQ 等 IM 入站会话；旧版本残留的会话记录在升级时自动丢弃（已写入的记忆需手动删）。详见「空闲分析 → 只分析哪些会话」。
 - **0.3.1 适配说明**：修了两处 0.2.3 宿主契约 —— 设置页桥显式声明 `auth: 'required'`（鉴权交给宿主），条件工具从 `{ when }` 改为按开关注册/注销（1 秒同步 + `agent/pre-step` 兜底）。0.2.2-rc.1 上预设 Office 插件起不来的旧问题与本版无关，0.2.3 预设已不挂 Office。
 - Linux / Web 端用的是同一套插件接口（纯 JS、没有平台特定路径）；本次在 WSL（Debian）的 0.2.3-alpha.4 上用临时 profile 验证过设置桥，未在真实桌面 Linux 上完整验收。
