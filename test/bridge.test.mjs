@@ -6,7 +6,7 @@ import path from 'node:path'
 
 import { BRIDGE_PREFIX, createBridge } from '../lib/bridge.js'
 import { createStore } from '../lib/store.js'
-import { DEFAULT_TIER_TEXTS } from '../lib/defaults.js'
+import { DEFAULT_TIER_TEXTS, PERSONA_TEMPLATES } from '../lib/defaults.js'
 import { initialState } from '../lib/state.js'
 import { createTtsEngine } from '../lib/tts.js'
 import { mp3Bytes } from './support/archives.mjs'
@@ -177,6 +177,92 @@ test('状态操作：手动 +1 可越过 3 档到 4/5，情绪可以降到 0', a
   const view = (await ctx.bridge.buildState()).value
   assert.deepEqual(view.affectionValues, [-1, 0, 1, 2, 3, 4, 5])
   assert.deepEqual(view.emotionValues, [0, 1, 2, 3])
+})
+
+test('初始状态配置：默认 / 自定义卡 / 模板分别保存，新桶按配置创建、旧桶不改写', async () => {
+  const ctx = setup()
+  const defaultSet = await ctx.action('card.setProfile', {
+    cardId: 'default',
+    initialAffection: 0,
+    emotionWeights: [100, 0, 0, 0],
+  })
+  assert.equal(defaultSet.ok, true)
+  assert.equal(ctx.store.read().ui.defaultInitialAffection, 0)
+  assert.deepEqual(ctx.store.read().ui.defaultEmotionWeights, [100, 0, 0, 0])
+
+  await ctx.action('card.create', { name: 'A', body: 'a' })
+  const card = ctx.store.read().cards[0]
+  const saved = await ctx.action('card.setProfile', {
+    cardId: card.id,
+    initialAffection: 2,
+    emotionWeights: [0, 0, 100, 0],
+  })
+  assert.equal(saved.ok, true)
+  assert.equal(ctx.store.read().cards[0].initialAffection, 2)
+  assert.deepEqual(ctx.store.read().cards[0].emotionWeights, [0, 0, 100, 0])
+
+  await ctx.action('card.enable', { id: card.id })
+  const created = ctx.store.read().states[card.id]
+  assert.equal(created.affection, 2, '启用新卡按该卡初始好感创建状态')
+  assert.equal(created.emotion, 2, '按该卡的情绪分布创建当日情绪')
+
+  await ctx.action('card.setProfile', { cardId: card.id, initialAffection: 3, emotionWeights: [0, 0, 0, 100] })
+  assert.equal(ctx.store.read().states[card.id].affection, 2, '已有状态不因改初始配置而改写')
+
+  const view = (await ctx.bridge.buildState()).value
+  assert.equal(view.initialAffection, 1)
+  assert.deepEqual(view.defaultEmotionWeights, [10, 30, 40, 20])
+  assert.equal(view.affectionLabels[1], '友善')
+  const bucket = view.buckets.find((entry) => entry.cardId === card.id)
+  assert.equal(bucket.profile.initialAffection, 3)
+  assert.deepEqual(bucket.profile.emotionWeights, [0, 0, 0, 100])
+
+  // 默认桶还没有落盘状态时，视图按默认桶配置展示（不写盘）。
+  assert.equal(ctx.store.read().states.default, undefined)
+  const defaultBucket = view.buckets.find((entry) => entry.cardId === 'default')
+  assert.equal(defaultBucket.profile.initialAffection, 0)
+  assert.deepEqual(defaultBucket.profile.emotionWeights, [100, 0, 0, 0])
+  assert.equal(defaultBucket.state.affection, 0)
+  assert.equal(defaultBucket.state.emotion, 0)
+
+  // 内置模板的覆盖单独存 ui.templateProfiles，恢复默认会删掉覆盖。
+  await ctx.action('card.enable', { id: 'tpl_cold' })
+  await ctx.action('card.setProfile', {
+    cardId: 'tpl_cold',
+    initialAffection: 2,
+    emotionWeights: [0, 100, 0, 0],
+  })
+  assert.deepEqual(ctx.store.read().ui.templateProfiles.tpl_cold, {
+    initialAffection: 2,
+    emotionWeights: [0, 100, 0, 0],
+  })
+  const reset = await ctx.action('card.resetProfile', { cardId: 'tpl_cold' })
+  assert.equal(reset.ok, true)
+  assert.equal(ctx.store.read().ui.templateProfiles.tpl_cold, undefined)
+
+  const badAffection = await ctx.action('card.setProfile', {
+    cardId: card.id,
+    initialAffection: 99,
+    emotionWeights: [1, 1, 1, 1],
+  })
+  assert.equal(badAffection.code, 'invalid-affection')
+  const badWeights = await ctx.action('card.setProfile', {
+    cardId: card.id,
+    initialAffection: 1,
+    emotionWeights: [0, 0, 0, 0],
+  })
+  assert.equal(badWeights.code, 'invalid-emotion-weights')
+
+  const resetCustom = await ctx.action('card.resetProfile', { cardId: card.id })
+  assert.equal(resetCustom.ok, true)
+  assert.equal(ctx.store.read().cards[0].initialAffection, null)
+  assert.equal(ctx.store.read().cards[0].emotionWeights, null)
+  const resetDefault = await ctx.action('card.resetProfile', { cardId: 'default' })
+  assert.equal(resetDefault.ok, true)
+  assert.equal(ctx.store.read().ui.defaultInitialAffection, null)
+  assert.equal(ctx.store.read().ui.defaultEmotionWeights, null)
+  const afterReset = (await ctx.bridge.buildState()).value
+  assert.equal(afterReset.buckets.find((entry) => entry.cardId === 'default').profile.initialAffection, 1)
 })
 
 test('档位文案：七档可以分别保存，缺项回落到默认', async () => {
@@ -944,4 +1030,121 @@ test('档位文案：从 v2 旧数据升级后，「恢复默认」真的能清�
   await bridge.action({ type: 'state.resetTiers', payload: { cardId: 'default' } })
   assert.equal(store.read().ui.defaultTiers, null)
   assert.equal((await bridge.buildState()).value.buckets.at(-1).tiers[0], DEFAULT_TIER_TEXTS[0])
+})
+
+test('内置模板：启用不占 5 张自定义卡名额，状态桶与设置页视图都可用', async () => {
+  const ctx = setup()
+  for (let index = 0; index < 5; index += 1) {
+    const created = await ctx.action('card.create', { name: `卡${index}`, body: `正文${index}` })
+    assert.equal(created.ok, true)
+  }
+  const enabled = await ctx.action('card.enable', { id: 'tpl_cold' })
+  assert.equal(enabled.ok, true)
+  const snapshot = ctx.store.read()
+  assert.equal(snapshot.cards.length, 5, '启用模板不能动自定义卡数组，也不能挤掉名额')
+  assert.equal(snapshot.ui.activeCardId, 'tpl_cold')
+  assert.ok(snapshot.states.tpl_cold, '启用模板时要初始化它的数据桶')
+  assert.equal(snapshot.states.tpl_cold.affection, 1, '新桶初始好感默认是 1（友善）')
+
+  const view = (await ctx.bridge.buildState()).value
+  assert.equal(view.activeCardId, 'tpl_cold')
+  assert.equal(view.cards.length, 5)
+  assert.deepEqual(
+    view.templates.map((template) => template.name),
+    PERSONA_TEMPLATES.map((template) => template.name),
+  )
+  assert.equal(view.templates.find((template) => template.id === 'tpl_cold').isActive, true)
+  const bucket = view.buckets.find((entry) => entry.cardId === 'tpl_cold')
+  const template = PERSONA_TEMPLATES.find((entry) => entry.id === 'tpl_cold')
+  assert.ok(bucket, '启用中的模板要出现在数据桶里')
+  assert.equal(bucket.isTemplate, true)
+  assert.equal(bucket.isActive, true)
+  assert.equal(bucket.tiers['2'], template.tiers['2'])
+
+  const changed = await ctx.action('state.affection', { bucketId: 'tpl_cold', delta: 1 })
+  assert.equal(changed.ok, true)
+  const after = (await ctx.bridge.buildState()).value
+  assert.equal(after.buckets.find((entry) => entry.cardId === 'tpl_cold').state.affection, 2)
+
+  const deleted = await ctx.action('card.delete', { id: 'tpl_cold' })
+  assert.equal(deleted.ok, false, '内置模板不能被删除')
+})
+
+test('内置模板：档位文案可按模板覆盖与恢复，缺项回落到模板原文', async () => {
+  const ctx = setup()
+  await ctx.action('card.enable', { id: 'tpl_genki' })
+  const template = PERSONA_TEMPLATES.find((entry) => entry.id === 'tpl_genki')
+  const saved = await ctx.action('state.setTiers', {
+    cardId: 'tpl_genki',
+    tiers: { ...template.tiers, 3: '只改三档' },
+  })
+  assert.equal(saved.ok, true)
+  assert.deepEqual(
+    ctx.store.read().ui.templateTiers.tpl_genki,
+    { 3: '只改三档' },
+    '和模板默认值相同的档位不应写成覆盖值',
+  )
+  const view = (await ctx.bridge.buildState()).value
+  const bucket = view.buckets.find((entry) => entry.cardId === 'tpl_genki')
+  assert.equal(bucket.tiers['3'], '只改三档')
+  assert.equal(bucket.tiers['2'], template.tiers['2'], '没改的档位继续用模板自己的文案')
+
+  const reset = await ctx.action('state.resetTiers', { cardId: 'tpl_genki' })
+  assert.equal(reset.ok, true)
+  assert.equal(ctx.store.read().ui.templateTiers.tpl_genki, undefined)
+  const after = (await ctx.bridge.buildState()).value
+  assert.equal(after.buckets.find((entry) => entry.cardId === 'tpl_genki').tiers['3'], template.tiers['3'])
+})
+
+test('全工具模式：设置桥持久化开关并反馈到设置页视图', async () => {
+  const ctx = setup()
+  assert.equal((await ctx.bridge.buildState()).value.tools.full, false)
+  const on = await ctx.action('tools.set', { full: true })
+  assert.equal(on.ok, true)
+  assert.equal(ctx.store.read().ui.tools.full, true)
+  assert.equal((await ctx.bridge.buildState()).value.tools.full, true)
+
+  const invalid = await ctx.action('tools.set', { full: 'yes' })
+  assert.equal(invalid.ok, false)
+  assert.equal(invalid.code, 'invalid-payload')
+
+  const off = await ctx.action('tools.set', { full: false })
+  assert.equal(off.ok, true)
+  assert.equal(ctx.store.read().ui.tools.full, false)
+})
+
+test('全工具模式：挂载自检只读，结果附带当前开关；缺回调时明确不可用', async () => {
+  const ctx = setup({
+    diagnoseTools: () => ({
+      available: true,
+      presetId: 'companion',
+      total: 1,
+      sessions: [{ sessionId: 's1', toolCount: 3, fullOnlyVisible: ['todo_write'], sample: ['todo_write'] }],
+    }),
+  })
+  assert.equal((await ctx.bridge.buildState()).value.tools.diagnostics, true)
+
+  // 即使回调没带 full，桥也要把调用时的真实设置并进去。
+  await ctx.action('tools.set', { full: true })
+  const result = await ctx.action('tools.diagnose', {})
+  assert.equal(result.ok, true)
+  assert.equal(result.value.full, true)
+  assert.equal(result.value.sessions[0].sessionId, 's1')
+  assert.deepEqual(result.value.sessions[0].fullOnlyVisible, ['todo_write'])
+
+  const unavailable = setup()
+  assert.equal((await unavailable.bridge.buildState()).value.tools.diagnostics, false)
+  const missing = await unavailable.action('tools.diagnose', {})
+  assert.equal(missing.ok, false)
+  assert.equal(missing.code, 'diagnostics-unavailable')
+
+  const broken = setup({
+    diagnoseTools: () => {
+      throw new Error('agents 服务不可用')
+    },
+  })
+  const failed = await broken.action('tools.diagnose', {})
+  assert.equal(failed.ok, false)
+  assert.equal(failed.code, 'diagnostics-failed')
+  assert.match(failed.message, /agents 服务不可用/)
 })

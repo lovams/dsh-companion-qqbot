@@ -134,6 +134,18 @@ window.__ModuleLoader__.load({
       docLink: { color: C.accent, textDecoration: 'none', cursor: 'pointer' },
       error: { fontSize: 12, color: C.danger, margin: 0, whiteSpace: 'pre-wrap' },
       mono: { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 11.5, color: C.sub, wordBreak: 'break-all' },
+      prose: {
+        marginTop: 6,
+        padding: '8px 10px',
+        maxHeight: 360,
+        overflow: 'auto',
+        background: C.input,
+        border: `1px solid ${C.border}`,
+        borderRadius: 7,
+        whiteSpace: 'pre-wrap',
+        fontSize: 12.5,
+        lineHeight: 1.7,
+      },
       table: { width: '100%', borderCollapse: 'collapse', fontSize: 12 },
       th: { textAlign: 'left', padding: '4px 6px', borderBottom: `1px solid ${C.border}`, color: C.sub, fontWeight: 500 },
       td: { padding: '4px 6px', borderBottom: `1px solid ${C.border}` },
@@ -221,6 +233,7 @@ window.__ModuleLoader__.load({
       const [draftBody, setDraftBody] = useState('')
       const [editing, setEditing] = useState(null)
       const cards = view.cards ?? []
+      const templates = view.templates ?? []
       const limitReached = cards.length >= (view.cardsMax ?? 5)
 
       const create = async () => {
@@ -231,9 +244,65 @@ window.__ModuleLoader__.load({
         }
       }
 
+      const templatePanel = h(
+        'div',
+        { style: S.panel },
+        h(
+          'div',
+          { style: S.row },
+          h('h4', { style: S.panelTitle }, '内置模板'),
+          h('span', { style: S.badge() }, `${templates.length} 张 · 不占自定义卡名额`),
+        ),
+        h(
+          'p',
+          { style: S.hint },
+          '点「启用」立即生效；模板自带调好的七档好感文案。想改文案可在「状态与记忆」里覆盖，想完全自定义再新建一张卡。',
+        ),
+        templates.length === 0
+          ? h('p', { style: S.hint }, '当前插件没有内置模板。')
+          : h(
+              'div',
+              { style: { display: 'flex', flexDirection: 'column', gap: 8 } },
+              templates.map((template) => {
+                const active = template.isActive === true || view.activeCardId === template.id
+                return h(
+                  'div',
+                  { key: template.id, style: { ...S.panel, background: C.bg2, padding: 10 } },
+                  h(
+                    'div',
+                    { style: S.row },
+                    h('strong', null, template.name),
+                    h('span', { style: S.badge() }, template.tagline),
+                    active ? h('span', { style: S.badge('success') }, '已启用') : null,
+                    h('div', { style: { flex: 1 } }),
+                    Btn({
+                      kind: active ? 'ghost' : 'primary',
+                      disabled: busy,
+                      onClick: () => run('card.enable', { id: active ? null : template.id }),
+                      children: active ? '停用' : '启用',
+                    }),
+                  ),
+                  h('p', { style: S.hint }, template.description),
+                  h('p', { style: { ...S.hint, whiteSpace: 'pre-wrap' } }, template.bodyExcerpt || ''),
+                  h(
+                    'details',
+                    { style: { marginTop: 2 } },
+                    h(
+                      'summary',
+                      { style: { cursor: 'pointer', color: C.accent, fontSize: 12 } },
+                      `查看完整人设提示词（${String(template.body ?? '').length} 字）`,
+                    ),
+                    h('div', { style: S.prose }, template.body || '（正文为空）'),
+                  ),
+                )
+              }),
+            ),
+      )
+
       return h(
         'div',
         { style: { display: 'flex', flexDirection: 'column', gap: 12 } },
+        templatePanel,
         h(
           'div',
           { style: S.panel },
@@ -259,7 +328,11 @@ window.__ModuleLoader__.load({
               ),
             ),
           ),
-          h('p', { style: S.hint }, '最多 5 张；单选启用。删除会连同该卡的好感、情绪、记忆与分析日志一起删除，数据不迁移也不合并。'),
+          h(
+            'p',
+            { style: S.hint },
+            '最多 5 张自定义卡；内置模板不计入上限。单选启用。删除会连同该卡的好感、情绪、记忆与分析日志一起删除，数据不迁移也不合并。',
+          ),
           cards.length === 0
             ? h('p', { style: S.hint }, '还没有人设卡。')
             : h(
@@ -363,12 +436,31 @@ window.__ModuleLoader__.load({
       const [selected, setSelected] = useState(view.buckets?.[0]?.id ?? 'default')
       const bucket = (view.buckets ?? []).find((entry) => entry.id === selected) ?? view.buckets?.[0]
       const [tiers, setTiers] = useState(null)
+      const [profileDraft, setProfileDraft] = useState(null)
       useEffect(() => {
         setTiers(bucket ? { ...bucket.tiers } : null)
       }, [bucket?.id, bucket?.state?.updatedAt])
+      useEffect(() => {
+        setProfileDraft(
+          bucket?.profile
+            ? {
+                initialAffection: bucket.profile.initialAffection,
+                emotionWeights: [...(bucket.profile.emotionWeights ?? [])],
+              }
+            : null,
+        )
+      }, [bucket?.id, bucket?.profile?.initialAffection, (bucket?.profile?.emotionWeights ?? []).join(',')])
       if (!bucket) return h('p', { style: S.hint }, '暂无可用数据桶。')
 
       const tierKeys = ['-1', '0', '1', '2', '3', '4', '5']
+      const profile = profileDraft ?? {
+        initialAffection: bucket.profile?.initialAffection ?? view.initialAffection ?? 1,
+        emotionWeights: bucket.profile?.emotionWeights ?? view.defaultEmotionWeights ?? [10, 30, 40, 20],
+      }
+      const updateProfile = (patch) => setProfileDraft({ ...profile, ...patch })
+      const affectionValues = view.affectionValues ?? [-1, 0, 1, 2, 3, 4, 5]
+      const emotionValues = view.emotionValues ?? [0, 1, 2, 3]
+      const emotionLabels = view.emotionLabels ?? {}
 
       return h(
         'div',
@@ -477,8 +569,101 @@ window.__ModuleLoader__.load({
         h(
           'div',
           { style: S.panel },
+          h('h4', { style: S.panelTitle }, '初始状态与情绪分布'),
+          h(
+            'p',
+            { style: S.hint },
+            '这些是当前人设（或「默认」那一组）的起点，同一张卡的所有用户共享。初始好感只在新用户或新卡首次聊天时使用；情绪分布用于每日重掷。已经存在的状态不会被改写，当前数值仍可用上面的 ±1 手动调整。内置模板需先启用后才会出现在上方的数据桶下拉里。',
+          ),
+          h(
+            'div',
+            { style: S.row },
+            h(
+              Field,
+              { label: '初始好感度' },
+              h(
+                'div',
+                { style: { width: 180 } },
+                h(Select, {
+                  value: String(profile.initialAffection),
+                  onChange: (value) => updateProfile({ initialAffection: Number(value) }),
+                  options: affectionValues.map((value) => ({
+                    value: String(value),
+                    label: `${value} · ${(view.affectionLabels ?? {})[value] ?? ''}`,
+                  })),
+                }),
+              ),
+            ),
+          ),
+          h(
+            Field,
+            {
+              label: '每日情绪分布（四个 0–100 的相对权重，自动归一）',
+              hint: `${emotionLabels[0] ?? '疲惫'} / ${emotionLabels[1] ?? '低落'} / ${emotionLabels[2] ?? '平常'} / ${
+                emotionLabels[3] ?? '高涨'
+              }；不用凑满 100，至少一个大于 0。`,
+            },
+            h(
+              'div',
+              { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(90px, 1fr))', gap: 8 } },
+              emotionValues.map((value) =>
+                h(
+                  'div',
+                  { key: value, style: S.col },
+                  h('span', { style: S.label }, `${value} · ${emotionLabels[value] ?? ''}`),
+                  h(Input, {
+                    type: 'number',
+                    value: profile.emotionWeights?.[value] ?? 0,
+                    onChange: (raw) => {
+                      const weights = [...(profile.emotionWeights ?? [])]
+                      weights[value] = Number(raw)
+                      updateProfile({ emotionWeights: weights })
+                    },
+                  }),
+                ),
+              ),
+            ),
+          ),
+          h(
+            'div',
+            { style: S.row },
+            Btn({
+              kind: 'primary',
+              disabled: busy,
+              onClick: () =>
+                void run('card.setProfile', {
+                  cardId: bucket.cardId,
+                  initialAffection: profile.initialAffection,
+                  emotionWeights: profile.emotionWeights,
+                }),
+              children: '保存初始状态',
+            }),
+            Btn({
+              kind: 'ghost',
+              disabled: busy,
+              onClick: () => void run('card.resetProfile', { cardId: bucket.cardId }),
+              children: '恢复默认',
+            }),
+            h(
+              'span',
+              { style: S.hint },
+              `全局默认：初始好感 ${view.initialAffection ?? 1} · 情绪 ${(
+                view.defaultEmotionWeights ?? [10, 30, 40, 20]
+              ).join(' / ')}`,
+            ),
+          ),
+        ),
+        h(
+          'div',
+          { style: S.panel },
           h('h4', { style: S.panelTitle }, '好感档位文案'),
-          h('p', { style: S.hint }, '这七段文字会直接进入系统提示词，控制该档位的距离与语气；它属于这张人设卡，所有用户共享同一份。改动下一次请求即生效。'),
+          h(
+            'p',
+            { style: S.hint },
+            bucket.isTemplate
+              ? '这张卡是内置模板：七段文字会随当前状态进入运行时上下文；改动只保存为覆盖值，点「恢复默认」会回到模板自带的写法。'
+              : '这七段文字会随当前状态进入运行时上下文，控制该档位的距离与语气；它属于这张人设卡，所有用户共享同一份。改动下一次请求即生效。',
+          ),
           tiers
             ? h(
                 'div',
@@ -642,7 +827,7 @@ window.__ModuleLoader__.load({
       const escalated = bucket.escalated === true
       const threshold = reply.threshold ?? 1
       const statusText = !enabled
-        ? '当前已关闭：系统提示词里不会出现任何沉默规则，和 0.2.0 完全一样。'
+        ? '当前已关闭：提示词里不会出现任何沉默规则，和 0.2.0 完全一样。'
         : escalated
           ? `好感 ${bucket.affection} + 今日情绪 ${bucket.emotion} = ${bucket.score}，不高于 ${threshold}：沉默是默认选择，每一轮另有约 ${bucket.probabilityPct}% 的概率被额外要求「不想接这句话」。`
           : `好感 ${bucket.affection} + 今日情绪 ${bucket.emotion} = ${bucket.score}，高于 ${threshold}：只走基础规则（话没说完、或对方素质差时可以只回一个空格）。`
@@ -667,13 +852,13 @@ window.__ModuleLoader__.load({
           h(
             'p',
             { style: S.hint },
-            '勾选后，系统提示词里会多一条「可以不回」的规则：话没说完、敷衍的招呼、挑衅之类的消息，它可能只输出一个半角空格（U+0020）就结束这一轮 —— 聊天窗口里不会出现任何消息。',
+            '勾选后，提示词里会多一条「可以不回」的规则：话没说完、敷衍的招呼、挑衅之类的消息，它可能只输出一个半角空格（U+0020）就结束这一轮 —— 聊天窗口里不会出现任何消息。',
           ),
           h('p', { style: S.hint }, '取消勾选则提示词里一个字都不加。'),
           h(
             'p',
             { style: S.hint },
-            '低档时每一轮都会重掷骰子，命中与否会让系统提示词变一次：部分情况下可能影响缓存命中（只影响速度与费用，不影响回复内容）。',
+            '低档时每一轮都会重掷骰子，命中与否只改运行时上下文（不再每轮重写系统提示词）：系统提示词前缀不再整段失效，但运行时上下文快照仍可能影响速度与费用，不影响回复内容。',
           ),
         ),
         h(
@@ -1592,6 +1777,167 @@ window.__ModuleLoader__.load({
       )
     }
 
+    // ── 工具 ────────────────────────────────────────────────────────────────
+    /** 把一次「挂载自检」结果渲染成每个伴侣会话的状态行。 */
+    function renderToolDiagnosis(diagnosis) {
+      if (!diagnosis) return []
+      if (diagnosis.available === false) {
+        return [h('p', { key: 'diagnosis-note', style: S.hint }, diagnosis.note || '当前宿主不支持工具挂载自检。')]
+      }
+      const sessions = Array.isArray(diagnosis.sessions) ? diagnosis.sessions : []
+      if (sessions.length === 0) {
+        return [
+          h(
+            'p',
+            { key: 'diagnosis-empty', style: S.hint },
+            `没有运行中的「${diagnosis.presetId ?? 'companion'}」会话。先打开一个伴侣会话并发一条消息，再点「检查当前挂载」。`,
+          ),
+        ]
+      }
+      const full = diagnosis.full === true
+      const nodes = sessions.map((session, index) => {
+        const visible = Array.isArray(session.fullOnlyVisible) ? session.fullOnlyVisible : []
+        let tone
+        let status
+        if (session.error) {
+          tone = 'danger'
+          status = '无法读取工具列表'
+        } else if (full) {
+          tone = visible.length > 0 ? 'success' : undefined
+          status = visible.length > 0 ? '全工具已生效' : '尚未生效'
+        } else if (visible.length === 0) {
+          tone = 'success'
+          status = '聊天模式生效'
+        } else {
+          tone = 'danger'
+          status = '聊天模式未生效'
+        }
+        return h(
+          'div',
+          { key: `${session.sessionId || 'session'}-${index}`, style: { ...S.panel, background: C.bg2, padding: 10 } },
+          h(
+            'div',
+            { style: S.row },
+            h('strong', null, '伴侣会话'),
+            h('span', { style: S.mono }, session.sessionId || '(未知)'),
+            h('span', { style: S.badge(tone) }, status),
+          ),
+          session.error
+            ? h('p', { style: S.error }, session.error)
+            : h(
+                'p',
+                { style: S.hint },
+                `可见 ${session.toolCount ?? 0} 个工具${visible.length > 0 ? `；工程向工具：${visible.join('、')}` : ''}`,
+              ),
+          !session.error && !full && visible.length > 0
+            ? h('p', { style: S.error }, '这些工具本应在聊天模式隐藏；请重启 DSH 或反馈问题。')
+            : null,
+          !session.error && full && visible.length === 0
+            ? h('p', { style: S.hint }, '刚打开开关时请等一次模型步骤；若一直如此，检查 DSH 日志里的 companion-mode 警告。')
+            : null,
+          !session.error && visible.length > 0
+            ? h('p', { style: S.hint }, `可见示例：${(session.sample ?? []).join('、')}`)
+            : null,
+        )
+      })
+      if (Number(diagnosis.total) > sessions.length) {
+        nodes.push(
+          h(
+            'p',
+            { key: 'diagnosis-more', style: S.hint },
+            `还有 ${Number(diagnosis.total) - sessions.length} 个会话未显示。`,
+          ),
+        )
+      }
+      return nodes
+    }
+
+    function ToolsTab({ view, run, busy }) {
+      const tools = view.tools ?? {}
+      const full = tools.full === true
+      const [diagnosis, setDiagnosis] = useState(null)
+      const diagnose = async () => {
+        const result = await run('tools.diagnose')
+        if (result?.ok) setDiagnosis(result.value)
+      }
+      const diagnosisPanel =
+        tools.diagnostics === true
+          ? h(
+              'div',
+              { style: S.panel },
+              h('h4', { style: S.panelTitle }, '挂载自检'),
+              h(
+                'p',
+                { style: S.hint },
+                '检查正在运行的伴侣会话实际可见的工具名。它只读宿主 agents 服务，不改变设置，也不会调用任何工具。切换开关后请等一次模型步骤再检查。',
+              ),
+              h(
+                'div',
+                { style: S.row },
+                Btn({
+                  kind: 'ghost',
+                  disabled: busy,
+                  onClick: () => void diagnose(),
+                  children: '检查当前挂载',
+                }),
+              ),
+              ...renderToolDiagnosis(diagnosis),
+            )
+          : null
+      return h(
+        'div',
+        { style: { display: 'flex', flexDirection: 'column', gap: 12 } },
+        h(
+          'div',
+          { style: S.panel },
+          h(
+            'div',
+            { style: S.row },
+            h('h4', { style: S.panelTitle }, '工具'),
+            h('span', { style: S.badge(full ? 'success' : undefined) }, full ? '全工具模式' : '聊天模式'),
+          ),
+          h(
+            'p',
+            { style: S.hint },
+            '默认只把聊天向工具展示给模型；打开全工具模式后，伴侣预设会像标准预设一样拥有完整的工程向工具。',
+          ),
+          h(Switch, {
+            checked: full,
+            onChange: (value) => {
+              // 旧的检查结果对应的可能是另一个开关状态，先清掉，避免误导。
+              setDiagnosis(null)
+              void run('tools.set', { full: value })
+            },
+            label: '全工具模式（子 agent / workflow / 计划 / goal / todo / 后台任务 / 文档 / 技能 / 插件管理 / Cordis 检查等）',
+          }),
+          full
+            ? h(
+                'p',
+                { style: { ...S.hint, color: C.warn } },
+                '开启后模型可以委派子 agent、运行 workflow、读写文档、管理插件；请只在你信任的会话里使用。',
+              )
+            : null,
+          h(
+            'p',
+            { style: S.hint },
+            '这是全局开关：所有伴侣会话约 1 秒内同步，并在下一次模型步骤生效，不需要重启。关闭时工程向工具的定义不会进入请求。',
+          ),
+          h(
+            'p',
+            { style: S.hint },
+            '这不会改变 DSH 的权限模式、审批策略或沙箱设置：写文件、执行命令仍受当前会话的权限设置约束。',
+          ),
+          h('hr', { style: S.hr }),
+          h(
+            'p',
+            { style: S.hint },
+            '默认关闭时隐藏的工程向工具：子 agent、workflow、计划模式、goal、todo、后台任务、Office / 文档、技能、插件管理、Cordis 检查、ask_user_question、apply_patch 等。',
+          ),
+        ),
+        diagnosisPanel,
+      )
+    }
+
     // ── 根组件 ──────────────────────────────────────────────────────────────
     function CompanionSection() {
       installStyles()
@@ -1661,6 +2007,7 @@ window.__ModuleLoader__.load({
           { id: 'cards', label: '人设卡' },
           { id: 'state', label: '状态与记忆' },
           { id: 'reply', label: '回复' },
+          { id: 'tools', label: '工具' },
           { id: 'sticker', label: '表情包' },
           { id: 'voice', label: '语音' },
           { id: 'analysis', label: '空闲分析' },
@@ -1685,6 +2032,7 @@ window.__ModuleLoader__.load({
         tab === 'cards' ? h(CardsTab, { view, run, busy }) : null,
         tab === 'state' ? h(StateTab, { view, run, busy, userKey, onSelectUser: selectUser }) : null,
         tab === 'reply' ? h(ReplyTab, { view, run, busy }) : null,
+        tab === 'tools' ? h(ToolsTab, { view, run, busy }) : null,
         tab === 'sticker' ? h(StickerTab, { view, run, busy }) : null,
         tab === 'voice' ? h(VoiceTab, { view, run, busy }) : null,
         tab === 'analysis' ? h(AnalysisTab, { view, run, busy }) : null,

@@ -65,3 +65,10 @@ test('legacyBucketKeys：本机键 + 所有卡片，不含 QQ 桶', () => {
   assert.ok(keys.includes('card_a'))
   assert.equal(keys.some((key) => key.includes('::')), false)
 })
+
+test('内置模板也是合法数据桶：本机与 QQ 用户都保留模板 id', () => {
+  const snapshot = normalizeStore({ cards: [{ id: 'card_a', name: 'A', body: '' }] })
+  assert.equal(resolveCardId(snapshot, 'tpl_cold'), 'tpl_cold')
+  assert.equal(bucketIdFor(snapshot, QQ, 'tpl_cold'), `${QQ}::tpl_cold`)
+  assert.equal(bucketIdFor(snapshot, undefined, 'tpl_cold'), 'tpl_cold')
+})

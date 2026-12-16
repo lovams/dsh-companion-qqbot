@@ -14,6 +14,7 @@ import os from 'node:os'
 
 import { createBridge } from '../lib/bridge.js'
 import { createStore } from '../lib/store.js'
+import { PERSONA_TEMPLATES } from '../lib/defaults.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const clientFile = path.join(here, '..', 'client.js')
@@ -107,8 +108,8 @@ function collectText(node, out = []) {
 }
 
 /** 用给定 view 与标签页渲染一次设置页。 */
-function renderTab(view, tab) {
-  const { exports, styles } = loadClient({ 1: view, 4: tab })
+function renderTab(view, tab, moreStates = {}) {
+  const { exports, styles } = loadClient({ 1: view, 4: tab, ...moreStates })
   let component
   exports.apply({
     slots: {
@@ -165,7 +166,7 @@ test('客户端模块：apply 在 settings.section 注册伴侣模式页', () =>
   assert.equal(typeof registered[0].component, 'function')
 })
 
-test('客户端模块：六个标签页用真实数据渲染不抛异常', async () => {
+test('客户端模块：七个标签页用真实数据渲染不抛异常', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-client-'))
   const store = createStore({ dir })
   const credentials = {
@@ -195,7 +196,7 @@ test('客户端模块：六个标签页用真实数据渲染不抛异常', async
   })
   const view = (await bridge.buildState()).value
 
-  for (const tab of ['cards', 'state', 'reply', 'sticker', 'voice', 'analysis']) {
+  for (const tab of ['cards', 'state', 'reply', 'tools', 'sticker', 'voice', 'analysis']) {
     const { tree } = renderTab(view, tab)
     assert.equal(tree?.type, 'div')
     const rendered = JSON.stringify(tree, (key, value) => (typeof value === 'function' ? `[fn:${key}]` : value))
@@ -203,6 +204,126 @@ test('客户端模块：六个标签页用真实数据渲染不抛异常', async
     assert.equal(rendered.includes('undefined'), false, `${tab} 标签页里出现了 undefined`)
     assert.ok(rendered.includes('伴侣') || rendered.includes('人设卡') || rendered.includes('语音'), `${tab} 标签页内容不符`)
   }
+})
+
+test('客户端模块：内置模板可看完整提示词，工具页有全工具开关与挂载自检', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-client-templates-'))
+  const store = createStore({ dir })
+  const credentials = { describe: async () => ({ configured: false }), set: async () => {}, unset: async () => {} }
+  const bridge = createBridge({
+    store,
+    dir,
+    credentials,
+    diagnoseTools: () => ({
+      available: true,
+      presetId: 'companion',
+      total: 0,
+      sessions: [],
+    }),
+  })
+
+  const before = (await bridge.buildState()).value
+  const cardsText = collectText(renderTab(before, 'cards').tree).join('\n')
+  assert.ok(cardsText.includes('内置模板'))
+  assert.ok(cardsText.includes('沈知微'))
+  assert.ok(cardsText.includes('阿澈'))
+  assert.ok(cardsText.includes('不占自定义卡名额'))
+  assert.ok(cardsText.includes('启用'))
+  assert.ok(cardsText.includes('查看完整人设提示词'), '模板必须能展开完整正文')
+  const cold = PERSONA_TEMPLATES.find((template) => template.id === 'tpl_cold')
+  assert.ok(cold?.body, '测试前提：模板应有正文')
+  assert.ok(cardsText.includes(cold.body), '完整模板正文不能被截成 96 字摘要')
+
+  const toolsText = collectText(renderTab(before, 'tools').tree).join('\n')
+  assert.ok(toolsText.includes('全工具模式'))
+  assert.ok(toolsText.includes('聊天模式'))
+  assert.ok(toolsText.includes('不会改变 DSH 的权限模式'))
+  assert.ok(toolsText.includes('挂载自检'))
+  assert.ok(toolsText.includes('检查当前挂载'))
+
+  await bridge.action({ type: 'tools.set', payload: { full: true } })
+  const fullView = (await bridge.buildState()).value
+  const fullText = collectText(renderTab(fullView, 'tools').tree).join('\n')
+  assert.ok(fullText.includes('全工具模式'))
+  assert.ok(fullText.includes('开启后模型可以委派子 agent'))
+
+  await bridge.action({ type: 'card.enable', payload: { id: 'tpl_gentle' } })
+  const enabledView = (await bridge.buildState()).value
+  const enabledText = collectText(renderTab(enabledView, 'cards').tree).join('\n')
+  assert.ok(enabledText.includes('已启用'))
+  assert.ok(enabledText.includes('停用'))
+})
+
+test('客户端模块：挂载自检结果按实际可见工具显示状态', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-client-diagnose-'))
+  const store = createStore({ dir })
+  const credentials = { describe: async () => ({ configured: false }), set: async () => {}, unset: async () => {} }
+  const bridge = createBridge({
+    store,
+    dir,
+    credentials,
+    diagnoseTools: () => ({ available: true, presetId: 'companion', total: 1, sessions: [] }),
+  })
+
+  // CompanionSection 先调 5 次 useState（view/error/busy/tab/userKey），
+  // ToolsTab 的 diagnosis 是第 6 个；这里直接注入它的初始值来测渲染分支。
+  const chatView = (await bridge.buildState()).value
+  const chat = collectText(
+    renderTab(chatView, 'tools', {
+      6: {
+        available: true,
+        presetId: 'companion',
+        full: false,
+        total: 1,
+        sessions: [{ sessionId: 'session-demo', toolCount: 5, sample: ['read'], fullOnlyVisible: [] }],
+      },
+    }).tree,
+  ).join('\n')
+  assert.ok(chat.includes('聊天模式生效'))
+  assert.ok(chat.includes('可见 5 个工具'))
+
+  await bridge.action({ type: 'tools.set', payload: { full: true } })
+  const fullView = (await bridge.buildState()).value
+  const full = collectText(
+    renderTab(fullView, 'tools', {
+      6: {
+        available: true,
+        presetId: 'companion',
+        full: true,
+        total: 1,
+        sessions: [
+          {
+            sessionId: 'session-demo',
+            toolCount: 20,
+            sample: ['read', 'apply_patch'],
+            fullOnlyVisible: ['apply_patch', 'todo_write'],
+          },
+        ],
+      },
+    }).tree,
+  ).join('\n')
+  assert.ok(full.includes('全工具已生效'))
+  assert.ok(full.includes('apply_patch'))
+
+  const leak = collectText(
+    renderTab(chatView, 'tools', {
+      6: {
+        available: true,
+        presetId: 'companion',
+        full: false,
+        total: 1,
+        sessions: [{ sessionId: 'session-demo', toolCount: 6, sample: ['read'], fullOnlyVisible: ['apply_patch'] }],
+      },
+    }).tree,
+  ).join('\n')
+  assert.ok(leak.includes('聊天模式未生效'))
+
+  const empty = collectText(
+    renderTab(chatView, 'tools', {
+      6: { available: true, presetId: 'companion', full: false, total: 0, sessions: [] },
+    }).tree,
+  ).join('\n')
+  assert.ok(empty.includes('没有运行中的'))
 })
 
 test('样式回归：不得再用 brand-primary 当填充色（深色下它是近白色，会变白底白字）', () => {
@@ -244,7 +365,8 @@ test('回复页：沉默开关是可勾选的方框，并如实显示当前倾�
   assert.ok(rendered.includes('合计'))
   assert.ok(rendered.includes('本轮额外沉默概率'))
   assert.ok(rendered.includes('45%'), '好感 -1 + 情绪 2 → 45%')
-  assert.ok(rendered.includes('部分情况下可能影响缓存命中'), '沉默开关要如实提示缓存影响')
+  assert.ok(rendered.includes('只改运行时上下文'), '沉默开关要说明骰子只影响运行时上下文')
+  assert.ok(rendered.includes('系统提示词前缀不再整段失效'), '仍要如实提示缓存影响')
 })
 
 test('语音页：文件选择框被隐藏并用自绘按钮触发（原生控件在深色下是白块）', async () => {
@@ -476,4 +598,43 @@ test('状态页：没有 qqbot 映射时显示「本机桶」与缺失提示', a
   assert.ok(text.includes('model-prefs.json'))
   assert.ok(text.includes('记忆复盘'))
   assert.equal(text.includes('undefined'), false)
+})
+
+test('状态页：初始状态与情绪分布可编辑，默认值来自服务端', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-client-profile-'))
+  const store = createStore({ dir })
+  const credentials = { describe: async () => ({ configured: false }), set: async () => {}, unset: async () => {} }
+  const bridge = createBridge({ store, dir, credentials })
+  await store.mutate((snapshot) => {
+    snapshot.cards.push({
+      id: 'c1',
+      name: '测试卡',
+      body: '',
+      initialAffection: 2,
+      emotionWeights: [40, 30, 20, 10],
+      createdAt: 1,
+      updatedAt: 1,
+    })
+    return snapshot
+  })
+  const view = (await bridge.buildState()).value
+  const { tree } = renderTab(view, 'state')
+  const nodes = flatten(tree)
+  const text = collectText(tree).join('\n')
+
+  assert.ok(text.includes('初始状态与情绪分布'))
+  assert.ok(text.includes('保存初始状态'))
+  assert.ok(text.includes('恢复默认'))
+  assert.ok(text.includes('全局默认：初始好感 1'))
+  assert.equal(text.includes('undefined'), false)
+
+  const numberInputs = nodes.filter((node) => node.type === 'input' && node.props?.type === 'number')
+  assert.equal(numberInputs.length, 4, '四档情绪各有一个权重输入框')
+  assert.deepEqual(
+    numberInputs.map((node) => node.props.value),
+    [40, 30, 20, 10],
+  )
+  const selects = nodes.filter((node) => node.type === 'select')
+  assert.ok(selects.some((node) => node.props?.value === '2'), '当前卡的初始好感 2 被选中')
+  assert.ok(nodes.some((node) => node.type === 'option' && node.props?.children === '2 · 亲近'))
 })

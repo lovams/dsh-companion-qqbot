@@ -3,14 +3,15 @@
  * 打印「本插件」真正注入模型请求的提示词，便于对照 [PROMPTS.md](../PROMPTS.md) 改动。
  *
  * 只包含 dsh-companion-qqbot 自己贡献的部分：
- *   - 系统提示词片段 `companion:preset`（人设/状态/记忆/表情包/规则…）
+ *   - 稳定系统提示词片段 `companion:preset`（固定条目/人设/全工具说明/规则）
+ *   - 动态运行时上下文 `companion:runtime`（状态/沉默/长期记忆/表情包）
  *   - 空闲分析请求（系统提示词 + user 消息骨架）
  *   - 两个工具定义（companion_speak / companion_sticker）
  * 宿主自带的系统提示词、工具定义、时间上下文都不在这个脚本的范围内。
  *
  * 用法（在仓库根目录）：
  *   node scripts/dump-prompt.mjs                 # 完整系统提示词（读真实 store.json）
- *   node scripts/dump-prompt.mjs --sections      # 逐段打印，带段名与字节数
+ *   node scripts/dump-prompt.mjs --sections      # 逐层、逐段打印，带段名与字节数
  *   node scripts/dump-prompt.mjs --analysis      # 空闲分析的系统提示词 + user 消息骨架
  *   node scripts/dump-prompt.mjs --tools         # 两个工具的定义（description + 参数 JSON Schema）
  *   node scripts/dump-prompt.mjs --all           # 上面全部
@@ -29,7 +30,7 @@ import { apply as applyAgentPlugin } from '../agent.js'
 import { buildAnalysisMessages } from '../lib/analyzer.js'
 import { ANALYSIS_SYSTEM_PROMPT, MEMORY_REVIEW_SYSTEM_PROMPT } from '../lib/defaults.js'
 import { buildMemoryReviewMessages } from '../lib/memory-review.js'
-import { buildPromptSections, buildPromptText } from '../lib/prompt.js'
+import { buildPromptSegments, buildRuntimeContextText, buildSystemPromptText } from '../lib/prompt.js'
 import { createStore, resolveDataDir } from '../lib/store.js'
 
 function parseArgs(argv) {
@@ -86,14 +87,20 @@ const snapshot = createStore({ dir }).read()
 const promptOptions = { silenceRoll: options.roll, userKey: options.userKey || undefined }
 
 if (options.sections) {
-  for (const section of buildPromptSections(snapshot, promptOptions)) {
+  const segments = buildPromptSegments(snapshot, promptOptions)
+  for (const section of segments) {
     const bytes = Buffer.byteLength(section.text, 'utf8')
-    process.stdout.write(`\n===== ${section.name}（${bytes} 字节）=====\n${section.text}\n`)
+    const layer = section.layer === 'system' ? '系统提示词' : '运行时上下文'
+    process.stdout.write(`\n===== [${layer}] ${section.name}（${bytes} 字节）=====\n${section.text}\n`)
   }
-  const total = Buffer.byteLength(buildPromptText(snapshot, promptOptions), 'utf8')
+  const total = Buffer.byteLength(segments.map((section) => section.text).join('\n\n'), 'utf8')
   process.stderr.write(`# 合计 ${total} 字节（空段落不输出，段间两个换行）\n`)
 } else if (!options.analysis && !options.review && !options.tools) {
-  process.stdout.write(`${buildPromptText(snapshot, promptOptions)}\n`)
+  process.stdout.write('===== 系统提示词 · companion:preset =====\n')
+  process.stdout.write(`${buildSystemPromptText(snapshot, promptOptions)}\n`)
+  process.stdout.write('\n===== 运行时上下文 · companion:runtime =====\n')
+  process.stdout.write(`${buildRuntimeContextText(snapshot, promptOptions)}\n`)
+  process.stderr.write('# 0.2.x 没有 systemPrompt.context 时，这两部分会合并到 companion:preset。\n')
 }
 
 if (options.analysis) {
@@ -104,7 +111,7 @@ if (options.analysis) {
     transcript: '<这段对话，user 是对方，assistant 是你>',
     cardBody: '<当前人设卡正文>',
     cardName: '<人设卡名称>',
-    state: { affection: 0, emotion: 2, broken: false },
+    state: { affection: 1, emotion: 2, broken: false },
     memories: [{ id: 'm1', content: '<既有长期记忆>' }],
   })
   process.stdout.write(`${sample.map((message) => message.content.map((part) => part.text).join('')).join('\n---\n')}\n`)
@@ -154,7 +161,7 @@ if (options.tools) {
         return () => {}
       },
     },
-    systemPrompt: { section: noop },
+    systemPrompt: { section: noop, context: noop },
   }
   applyAgentPlugin(ctx, { dataDir: tempDir, home: tempDir })
   process.stdout.write('\n===== 本插件注册的工具定义 =====\n')

@@ -74,6 +74,30 @@ test('每日情绪：跨天重掷一次，当天不再写盘', async () => {
   assert.equal(await refreshDailyEmotions(ctx.store, { now: () => day2 + 1000, random: () => 0 }), 0)
 })
 
+test('每日情绪：按人设卡的情绪分布重掷', async () => {
+  const ctx = setup()
+  const day1 = new Date(2026, 10, 28, 9, 0, 0).getTime()
+  const day2 = new Date(2026, 10, 29, 0, 0, 30).getTime()
+  await ctx.store.mutate((snapshot) => {
+    snapshot.cards.push({
+      id: 'c1',
+      name: '冷',
+      body: '',
+      initialAffection: 0,
+      emotionWeights: [100, 0, 0, 0],
+      createdAt: 1,
+      updatedAt: 1,
+    })
+    snapshot.states.c1 = { ...initialState(day1, () => 0.5), affection: 0, emotion: 3, dayKey: localDayKey(day1) }
+    return snapshot
+  })
+  assert.equal(await refreshDailyEmotions(ctx.store, { now: () => day2, random: () => 0.99 }), 1)
+  const c1 = ctx.store.read().states.c1
+  assert.equal(c1.emotion, 0, '随机值落在 0.99 时也按 100% 权重取疲惫')
+  assert.equal(c1.affection, 0, '每日重掷不改好感')
+  assert.equal(ctx.store.read().states.default.affection, 1, '默认桶补建时仍用全局初始好感 1')
+})
+
 test('到期筛选：窗口超过阈值且两方都有消息才分析（不看最后一条消息的时间）', async () => {
   const now = 10 * ANALYZE_AFTER_MS
   const snapshot = {

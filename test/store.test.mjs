@@ -160,6 +160,31 @@ test('人设卡超过 5 张时截断', () => {
   assert.equal(normalizeStore({ cards }).cards.length, 5)
 })
 
+test('初始状态配置：卡片 / 默认桶 / 模板覆盖被保留，非法值回落', () => {
+  const normalized = normalizeStore({
+    ui: {
+      defaultInitialAffection: 2,
+      defaultEmotionWeights: [0, 0, 100, 0],
+      templateProfiles: {
+        tpl_cold: { initialAffection: 0, emotionWeights: [100, 0, 0, 0] },
+        nope: { initialAffection: 3 },
+        tpl_genki: { initialAffection: 99, emotionWeights: [0, 0, 0, 0] },
+      },
+    },
+    cards: [{ id: 'c1', name: 'A', body: 'B', initialAffection: 3, emotionWeights: [0, 0, 0, 100] }],
+    states: { default: { emotion: 2 } },
+  })
+  assert.equal(normalized.cards[0].initialAffection, 3)
+  assert.deepEqual(normalized.cards[0].emotionWeights, [0, 0, 0, 100])
+  assert.equal(normalized.ui.defaultInitialAffection, 2)
+  assert.deepEqual(normalized.ui.defaultEmotionWeights, [0, 0, 100, 0])
+  assert.deepEqual(normalized.ui.templateProfiles, {
+    tpl_cold: { initialAffection: 0, emotionWeights: [100, 0, 0, 0] },
+  })
+  assert.equal(normalized.states.default.affection, 1, '缺少好感字段的旧状态按新初始值 1')
+  assert.equal(normalizeStore({ cards: [{ id: 'c1', name: 'A', body: 'B', initialAffection: 99 }] }).cards[0].initialAffection, null)
+})
+
 test('会话窗口锚点：旧数据按缓冲区迁移，已分析过的等新消息开窗', () => {
   const normalized = normalizeStore({
     version: 2,
@@ -341,4 +366,27 @@ test('档位文案迁移：states 里的旧 tiers 搬到卡片 / ui.defaultTiers
   })
   assert.equal(composite.cards[0].tiers[1], '用户桶文案')
   assert.equal(normalizeStore({}).ui.defaultTiers, null)
+})
+
+test('内置模板与全工具模式：归一化字段，模板不进入 cards 数组', () => {
+  const normalized = normalizeStore({
+    ui: {
+      activeCardId: 'tpl_cold',
+      templateTiers: {
+        tpl_cold: { 2: ' 改过的三档 ' },
+        tpl_gentle: {},
+        not_a_template: { 1: '应丢弃' },
+      },
+      tools: { full: true },
+    },
+  })
+  assert.equal(normalized.ui.activeCardId, 'tpl_cold', '模板 id 可以作为启用卡')
+  assert.deepEqual(normalized.cards, [], '模板不写进自定义卡数组')
+  assert.deepEqual(normalized.ui.templateTiers, { tpl_cold: { 2: '改过的三档' } })
+  assert.equal(normalized.ui.tools.full, true)
+
+  assert.equal(normalizeStore(defaultStore()).ui.tools.full, false)
+  assert.equal(normalizeStore({ ui: { tools: { full: 'yes' } } }).ui.tools.full, false)
+  assert.equal(normalizeStore({ ui: { activeCardId: 'tpl_not_exist' } }).ui.activeCardId, null)
+  assert.deepEqual(normalizeStore(defaultStore()).ui.templateTiers, {})
 })

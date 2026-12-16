@@ -5,8 +5,13 @@ import os from 'node:os'
 import path from 'node:path'
 
 import {
+  buildPromptSegments,
   buildPromptSections,
   buildPromptText,
+  buildRuntimeContextText,
+  buildSystemPromptText,
+  RUNTIME_CONTEXT_NAME,
+  RUNTIME_CONTEXT_ORDER,
   SECTION_NAME,
   SECTION_ORDER,
   buildMemoryBlock,
@@ -18,6 +23,7 @@ import {
   FIXED_ITEM,
   INJECT_MEMORY_MAX_CHARS,
   INJECT_MEMORY_MAX_ITEMS,
+  PERSONA_TEMPLATES,
   SILENCE_OPTION_TEXT,
 } from '../lib/defaults.js'
 import { defaultStore, normalizeStore } from '../lib/store.js'
@@ -50,6 +56,8 @@ function snapshotWith({
 test('片段定位：名字唯一、顺序在人设后缀之后', () => {
   assert.equal(SECTION_NAME, 'companion:preset')
   assert.ok(SECTION_ORDER > 10200)
+  assert.equal(RUNTIME_CONTEXT_NAME, 'companion:runtime')
+  assert.ok(RUNTIME_CONTEXT_ORDER > 220, '运行时上下文排在宿主内置上下文之后')
 })
 
 test('分段视图：段名固定、顺序固定，拼回去与 buildPromptText 完全一致', () => {
@@ -75,6 +83,52 @@ test('分段视图：段名固定、顺序固定，拼回去与 buildPromptText 
   fs.writeFileSync(path.join(dir, '开心.png'), 'x')
   const withSticker = snapshotWith({ sticker: { enabled: true, dir } })
   assert.ok(buildPromptSections(withSticker).some((section) => section.name === '表情包'))
+})
+
+test('分层：稳定内容进系统提示词，状态/沉默/记忆/表情包进运行时上下文', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-prompt-layers-'))
+  fs.writeFileSync(path.join(dir, '开心.png'), 'x')
+  const snapshot = snapshotWith({
+    card: { id: 'c1', name: '小满', body: '你是小满。', createdAt: 1, updatedAt: 1 },
+    memories: [{ id: 'm1', card: 'c1', content: '对方喜欢猫', createdAt: 1 }],
+    sticker: { enabled: true, dir },
+  })
+  const options = { silenceRoll: 0.99 }
+  const segments = buildPromptSegments(snapshot, options)
+  const layerOf = (name) => segments.find((section) => section.name === name)?.layer
+  assert.equal(layerOf('固定条目 + 回复长度'), 'system')
+  assert.equal(layerOf('人设卡'), 'system')
+  assert.equal(layerOf('规则（堆叠 / 时间 / 保密 / 语音 / 语气菜单）'), 'system')
+  assert.equal(layerOf('当前状态'), 'context')
+  assert.equal(layerOf('沉默'), 'context')
+  assert.equal(layerOf('长期记忆'), 'context')
+  assert.equal(layerOf('表情包'), 'context')
+
+  const system = buildSystemPromptText(snapshot, options)
+  const context = buildRuntimeContextText(snapshot, options)
+  assert.ok(system.startsWith(FIXED_ITEM))
+  assert.ok(system.includes('你是小满。'))
+  for (const dynamic of ['【当前状态】', '【长期记忆】', '## 表情包']) {
+    assert.equal(system.includes(dynamic), false)
+  }
+  assert.ok(context.includes('【当前状态】'))
+  assert.ok(context.includes('对方喜欢猫'))
+  assert.ok(context.includes('## 表情包'))
+})
+
+test('沉默骰子只改运行时上下文，不改稳定系统提示词', () => {
+  const snapshot = snapshotWith({
+    card: { id: 'c1', name: '小满', body: '你是小满。', createdAt: 1, updatedAt: 1 },
+    state: { affection: 0, broken: false, emotion: 1, dayKey: '', tiers: null },
+  })
+  const hit = buildRuntimeContextText(snapshot, { silenceRoll: 0 })
+  const miss = buildRuntimeContextText(snapshot, { silenceRoll: 0.99 })
+  assert.ok(hit.includes('【本轮】'))
+  assert.equal(miss.includes('【本轮】'), false)
+  assert.equal(
+    buildSystemPromptText(snapshot, { silenceRoll: 0 }),
+    buildSystemPromptText(snapshot, { silenceRoll: 0.99 }),
+  )
 })
 
 test('固定条目逐字出现，且永远在最前；回复长度规则紧随其后', () => {
@@ -119,11 +173,11 @@ test('没有启用任何卡：省略人设块，状态来自「默认」桶', ()
   assert.ok(text.includes('好感度：1（友善）'))
 })
 
-test('状态块包含三个字段；破裂时追加破裂约束', () => {
+test('状态块包含三个字段（初始好感为 1）；破裂时追加破裂约束', () => {
   const card = { id: 'c1', name: 'X', body: '', createdAt: 1, updatedAt: 1 }
   const normal = buildPromptText(snapshotWith({ card, state: { ...initialState(0, () => 0.5), emotion: 3 } }))
   assert.ok(normal.includes('【当前状态】'))
-  assert.ok(normal.includes('好感度：0（中立）'))
+  assert.ok(normal.includes('好感度：1（友善）'))
   assert.ok(normal.includes('情绪：3（高涨）'))
   assert.equal(normal.includes('关系：已破裂'), false)
   assert.equal(normal.includes('绝对不许辱骂'), false)
@@ -365,4 +419,49 @@ test('档位文案：存在卡片上，同一张卡下不同用户看到同一�
     assert.ok(text.includes('共享的相恋文案'), '所有用户都要看到卡片上的文案')
     assert.equal(text.includes('亲近信任'), false, '不能再回落到默认文案')
   }
+})
+
+test('内置模板：启用模板后提示词使用模板正文与自带档位文案', () => {
+  const template = PERSONA_TEMPLATES.find((entry) => entry.id === 'tpl_cold')
+  const base = defaultStore()
+  base.ui.activeCardId = template.id
+  base.states[template.id] = { ...initialState(0, () => 0.5), affection: 2 }
+  const snapshot = normalizeStore(base)
+  assert.equal(activeBucketId(snapshot), template.id)
+  const text = buildPromptText(snapshot)
+  assert.ok(text.includes(`## 人设（${template.name}）`))
+  assert.ok(text.includes(template.body.split('\n')[0]))
+  assert.ok(text.includes(template.tiers['2']), '启用的模板要用自己的七档文案')
+  assert.ok(text.includes('好感度：2（亲近）'))
+})
+
+test('内置模板：档位文案覆盖只保存差异，缺项继续用模板自带文案', () => {
+  const template = PERSONA_TEMPLATES.find((entry) => entry.id === 'tpl_genki')
+  const base = defaultStore()
+  base.ui.activeCardId = template.id
+  base.ui.templateTiers = { [template.id]: { 3: '自定义的三档文案' } }
+  base.states[template.id] = { ...initialState(0, () => 0.5), affection: 3 }
+  const text = buildPromptText(normalizeStore(base))
+  assert.ok(text.includes('自定义的三档文案'))
+  assert.equal(text.includes(template.tiers['3']), false)
+
+  base.states[template.id].affection = 2
+  const fallback = buildPromptText(normalizeStore(base))
+  assert.ok(fallback.includes(template.tiers['2']), '没覆盖的档位要回落到模板自己的文案')
+})
+
+test('全工具模式：只有打开开关时才注入补充说明，位置在人设之后、状态之前', () => {
+  const base = defaultStore()
+  base.ui.tools.full = true
+  const on = normalizeStore(base)
+  const sections = buildPromptSections(on)
+  assert.ok(sections.some((section) => section.name === '全工具模式'))
+  const text = buildPromptText(on)
+  assert.ok(text.includes('## 全工具模式'))
+  assert.ok(text.includes('任务完成质量'))
+  assert.ok(text.indexOf('## 全工具模式') < text.indexOf('【当前状态】'))
+
+  const off = normalizeStore(defaultStore())
+  assert.equal(buildPromptSections(off).some((section) => section.name === '全工具模式'), false)
+  assert.equal(buildPromptText(off).includes('## 全工具模式'), false)
 })

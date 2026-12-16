@@ -9,12 +9,13 @@ import {
   countTranscriptRoles,
   createAnalyzer,
   parseAnalysis,
+  resolveBucket,
   shouldAnalyze,
   splitAnalyzedTranscript,
 } from '../lib/analyzer.js'
 import { createStore } from '../lib/store.js'
 import { initialState } from '../lib/state.js'
-import { ANALYZE_AFTER_MS } from '../lib/defaults.js'
+import { ANALYZE_AFTER_MS, PERSONA_TEMPLATES } from '../lib/defaults.js'
 
 function fakeStream(responder) {
   const calls = []
@@ -346,7 +347,7 @@ test('归属：只剩默认桶时写进默认桶；卡片被删后回落默认�
   await ctx.analyzer.analyzeSession(dueRecord({ cardId: 'ghost' }))
   const snapshot = ctx.store.read()
   assert.equal(snapshot.states.ghost, undefined)
-  assert.equal(snapshot.states.default.affection, 1)
+  assert.equal(snapshot.states.default.affection, 2, '新桶初始好感 1，再应用 +1')
 })
 
 test('分析关闭：analyzeSession 直接跳过', async () => {
@@ -444,7 +445,7 @@ test('多用户：分析结果落到「会话用户 + 卡片」的桶，本机�
   assert.equal(result.status, 'applied')
   const snapshot = ctx.store.read()
   assert.equal(snapshot.states.default.affection, 0, '本机桶不受 QQ 用户分析影响')
-  assert.equal(snapshot.states[qqBucket()].affection, 1)
+  assert.equal(snapshot.states[qqBucket()].affection, 2, '新桶初始好感 1，再应用 +1')
   assert.deepEqual(
     snapshot.memories[qqBucket()].map((entry) => entry.content),
     ['对方喜欢猫'],
@@ -472,6 +473,37 @@ test('多用户：会话的 cardId 已删除时回落到同一用户的默认桶
   const result = await ctx.analyzer.analyzeSession(dueRecord({ userKey: QQBOT_USER, cardId: 'card_missing' }))
   assert.equal(result.status, 'applied')
   assert.ok(ctx.store.read().states[qqBucket()])
+})
+
+test('内置模板：分析请求带模板正文与名称，结果写进模板桶而不是默认桶', async () => {
+  const ctx = setup()
+  const template = PERSONA_TEMPLATES.find((entry) => entry.id === 'tpl_gentle')
+  await ctx.store.mutate((snapshot) => {
+    snapshot.ui.activeCardId = template.id
+    snapshot.sessions.s1 = {
+      ...dueRecord({ cardId: template.id }),
+      cursor: 0,
+      pendingSeq: 12,
+      userCount: 1,
+      assistantCount: 1,
+      lastMessageAt: ctx.now,
+    }
+    return snapshot
+  })
+  const result = await ctx.analyzer.analyzeSession(dueRecord({ cardId: template.id }))
+  assert.equal(result.status, 'applied')
+  const call = ctx.stream.calls[0]
+  assert.ok(call.messages[0].content[0].text.includes(`名称：${template.name}`))
+  assert.ok(call.messages[0].content[0].text.includes(template.body.split('\n')[0]))
+  const snapshot = ctx.store.read()
+  assert.equal(snapshot.states[template.id].affection, 2, '新桶初始好感 1，再应用 +1')
+  assert.equal(snapshot.states.default?.affection ?? 0, 0, '不能把模板的状态写进默认桶')
+})
+
+test('resolveBucket：模板 id 不回落默认桶，未知 id 才回落', () => {
+  const snapshot = { cards: [] }
+  assert.equal(resolveBucket(snapshot, 'tpl_cold'), 'tpl_cold')
+  assert.equal(resolveBucket(snapshot, 'tpl_missing'), 'default')
 })
 
 function seedMemories(ctx, bucketId, count) {

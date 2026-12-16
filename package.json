@@ -1,7 +1,7 @@
 {
   "name": "dsh-companion-qqbot",
-  "version": "0.4.2",
-  "description": "伴侣模式：为 DeepSeek Harness 增加带人设卡、好感度、关系破裂、每日情绪、长期记忆（含定期复盘）、多用户隔离与表情包/语音的伴侣 agent 预设。",
+  "version": "0.4.5",
+  "description": "伴侣模式：为 DeepSeek Harness 增加带内置人设模板、好感度、关系破裂、每日情绪、长期记忆（含定期复盘）、多用户隔离、表情包/语音与可切换全工具模式的伴侣 agent 预设。",
   "type": "module",
   "main": "./index.js",
   "icon": "./icon.svg",
@@ -17,6 +17,8 @@
     "client.js",
     "lib/",
     "examples/",
+    "docs/",
+    "PROMPTS.md",
     "cordis.patch.yml",
     "icon.svg",
     "README.md",
@@ -59,9 +61,10 @@
         "0.2.2-rc.2": "unverified",
         "0.2.2-rc.3": "compatible",
         "0.2.3-alpha.4": "compatible",
-        "0.3.0-rc.1": "compatible"
+        "0.3.0-rc.1": "compatible",
+        "0.3.0-rc.2": "compatible"
       },
-      "note": "0.3.0-rc.1 已验证（2026-12-13）：engines.dsh 从 ^0.2.2-rc.3 扩到 ^0.2.2-rc.3 || ^0.3.0-rc.1（^0.2.x 的上界是 <0.3.0-0，升级宿主后会被判 incompatible-version）。对照 0.3.0-rc.1 逐一核对了插件用到的宿主契约：tools.register（单参、返回 disposer）、systemPrompt.section、host WebServer 的 register({kind,path,auth,handler})、credentials 的 resolve/describe/set/unset、llm.stream(GenerateOptions)、agentDefaultModel.currentSelection()、agent/created、agent/pre-step（kind='enter' 的 decision.messages）、session/event（session,event）、会话 header 的 agentPreset/origin、ToolDefinition 的 output.render 与 presentCall、客户端 settings.section 槽位（label 可传字符串）与 window.__ModuleLoader__.load({id,factory})；cordis.patch.yml 引用的 13 个宿主包（persona / agent-preset / agent-instructions / tool-bash / tool-pwsh / tool-fs / tool-fs-search / tool-schedule / compaction-basic / command-compact / tool-result-pruner / tool-web / tool-present）及其 maxBytes、prefix、applyPatch、sampleOverCapGlobResults、enableRunInBackground、promoteOnTimeout、thresholdChars 等配置键全部仍在。v0.2.3-alpha.4 与 v0.3.0-alpha.1 两份升级指南的条目只有 rewind 移除、ctx.agents、执行主机改名、sessionPanelActivities 改名等，均不在本插件使用范围内。改完版本声明后在本机 0.3.0-rc.1 上热启用：bundle 报 applied（无需重启），宿主侧 companion-mode 条目已挂载、preset-companion 已注册（Config schema 就绪）、客户端 settings.section 槽位出现 active 的 companion-mode-client 页面；另有 335 个离线用例通过。0.2.3-alpha.4 / 0.2.2-rc.3 的历史验证记录保留：0.2.3-alpha.4 宿主插件挂载与设置页桥读写（无凭据 401、带 cookie 200）已实测；0.2.2-rc.3 为用户实测可用；0.2.2-rc.1 没有设置页所需的路由 auth 准入，且预设挂了 rc.1 不存在的 @deepseek-ai/dsh-tool-office，不兼容；0.2.2-rc.2 未单独实测。0.3.0 / 0.4.0 / 0.4.1 的功能（表情包工具、好感 4/5 档、多厂商语音、多用户隔离、记忆复盘、脚本适配器）都只用到上述既有宿主能力，没有新增要求。宿主大版本升级后请重新验收。"
+      "note": "0.4.5（2026-12-16）：所有新对话初始好感改为 1（友善）；设置页「状态与记忆 → 初始状态与情绪分布」可按默认桶 / 自定义卡 / 内置模板覆盖初始好感（-1…5）与每日情绪四个相对权重（默认 10/30/40/20，自动归一），只影响新建数据桶与每日重掷、已有状态不改写；新增 card.setProfile / card.resetProfile，STORE_VERSION 不变。380 个离线用例通过，重启后需人工验收。0.4.3 全工具模式已在当前 DSH 0.3.0-rc.2 的真实会话请求头确认（35 个工具）；0.4.4 的分层、自检、模板预览与 0.4.5 新增项由离线用例覆盖。engines.dsh 仍为 ^0.2.2-rc.3 || ^0.3.0-rc.1；完整历史见 docs/COMPATIBILITY.md，宿主大版本升级后请重新验收。"
     }
   }
 }

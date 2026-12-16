@@ -11,7 +11,6 @@
  */
 import {
   ANALYZE_AFTER_MS,
-  ANALYZE_INPUT_MAX_CHARS,
   CAPTURE_PRESETS,
   CAPTURE_SCOPE_DEFAULT,
   TICK_MS,
@@ -22,12 +21,14 @@ import { normalizeUserKey } from './lib/buckets.js'
 import { createUserResolver } from './lib/identity.js'
 import { migrateLegacyUsers } from './lib/migrate.js'
 import { runTick } from './lib/scheduler.js'
+import { appendTranscript } from './lib/session-events.js'
 import { createStore, resolveDataDir } from './lib/store.js'
+import { createToolDiagnostics } from './lib/tools-diag.js'
 import { createTtsEngine, keyChain } from './lib/tts.js'
 import { activeBucketId } from './lib/prompt.js'
-import { truncateTail } from './lib/util.js'
 
 export const name = 'companion-mode'
+export { appendTranscript }
 
 /** 需要的能力：`timer` 是 ctx.interval 的门票；webServer 在下面用可选 inject 再取。 */
 export const inject = ['timer']
@@ -63,15 +64,6 @@ function textOfContent(content) {
 export function isImMessage(event) {
   const source = event?.data?.source
   return !(source && typeof source.rpcId === 'string' && source.rpcId)
-}
-
-/** 把一条消息追加到会话缓冲区（超长时保留最近的部分）。 */
-export function appendTranscript(transcript, role, text) {
-  const body = String(text ?? '').trim()
-  if (!body) return String(transcript ?? '')
-  const line = `${role}: ${body}`
-  const merged = transcript ? `${transcript}\n${line}` : line
-  return truncateTail(merged, ANALYZE_INPUT_MAX_CHARS)
 }
 
 /**
@@ -132,46 +124,19 @@ export async function recordSessionEvent({
   const seq = Number(event?.seq) > 0 ? Number(event.seq) : 0
   const cardId = activeBucketId(snapshot)
   const owner = normalizeUserKey(userKey)
-  await store.mutate((current) => {
-    const record = current.sessions[header.id] ?? {
+  store.appendSessionEvent(
+    {
       sessionId: header.id,
+      role,
+      text,
+      timestamp,
+      seq,
       cardId,
       userKey: owner,
-      im: true,
       preset,
-      lastMessageAt: 0,
-      cursor: 0,
-      pendingSeq: 0,
-      transcript: '',
-      updatedAt: timestamp,
-      awaitingReply: false,
-      userCount: 0,
-      assistantCount: 0,
-      windowStartedAt: 0,
-      nextAttemptAt: 0,
-    }
-    record.cardId = cardId
-    record.userKey = owner
-    record.lastMessageAt = timestamp
-    record.pendingSeq = Math.max(record.pendingSeq, seq)
-    if (!record.windowStartedAt && role === 'user') record.windowStartedAt = timestamp
-    record.transcript = appendTranscript(record.transcript, role, text)
-    if (role === 'user') {
-      record.userCount += 1
-      record.awaitingReply = true
-    } else {
-      record.assistantCount += 1
-      record.awaitingReply = false
-    }
-    record.updatedAt = timestamp
-    current.sessions[header.id] = record
-    const ids = Object.keys(current.sessions)
-    if (ids.length > maxSessions) {
-      const sorted = ids.map((id) => [id, current.sessions[id].updatedAt ?? 0]).sort((a, b) => a[1] - b[1])
-      for (const [id] of sorted.slice(0, ids.length - maxSessions)) delete current.sessions[id]
-    }
-    return current
-  })
+    },
+    { maxSessions, useCached: true },
+  )
   return { recorded: true, role }
 }
 
@@ -272,11 +237,19 @@ export async function apply(ctx, config = {}) {
     },
   })
 
+  // 设置页「工具 → 挂载自检」用：读活的 agent 作用域里真正可见的工具名。
+  // 这里只读 agents 服务，不改变任何开关状态；读不到时设置页会显示原因。
+  const diagnoseTools = createToolDiagnostics({
+    getService,
+    presetId: typeof config.presetId === 'string' && config.presetId.trim() ? config.presetId.trim() : 'companion',
+  })
+
   const bridge = createBridge({
     store,
     dir,
     engine,
     analyzer,
+    diagnoseTools,
     resolver,
     now,
     random,
@@ -295,6 +268,16 @@ export async function apply(ctx, config = {}) {
       ? config.capturePresets.map((value) => String(value))
       : [...CAPTURE_PRESETS]
   const onSessionEvent = (session, event) => {
+    // 先做纯内存的便宜过滤，避免标准预设/子 agent/工具事件的每个事件都去
+    // stat qqbot 映射和 store 文件。
+    const header = session?.header
+    if (!header?.id) return
+    if (header.origin === 'subagent' || header.origin === 'side') return
+    if (!capturePresets.includes(String(header.agentPreset ?? ''))) return
+    const type = event?.type
+    if (type !== 'user/message' && type !== 'assistant/message') return
+    // 纯系统机制块/纯图片的用户消息不会建记录，也不必读 store 判断窗口。
+    if (type === 'user/message' && !textOfContent(event?.data?.content)) return
     const sessionId = session?.header?.id
     const resolved =
       (sessionId ? resolver.resolveSessionUser(sessionId) : undefined) ??

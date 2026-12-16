@@ -4,9 +4,14 @@ import assert from 'node:assert/strict'
 import {
   applyAffectionDelta,
   applyEmotionDelta,
+  cardProfile,
   clearBroken,
   ensureDailyEmotion,
+  ensureDailyEmotionFor,
   initialState,
+  initialStateForBucket,
+  normalizeEmotionWeights,
+  normalizeInitialAffection,
   normalizeInvariant,
   resetTierTexts,
   setTierTexts,
@@ -17,9 +22,9 @@ import { localDayKey } from '../lib/util.js'
 
 const fixedRandom = (value) => () => value
 
-test('好感度：初始为 0，普通对话到 3 封顶', () => {
+test('好感度：初始为 1（友善），普通对话到 3 封顶', () => {
   const state = initialState(1_700_000_000_000, fixedRandom(0.5))
-  assert.equal(state.affection, 0)
+  assert.equal(state.affection, 1)
   let current = state
   for (let i = 0; i < 5; i += 1) current = applyAffectionDelta(current, 1, i).state
   assert.equal(current.affection, 3, '没有明牌关系时最多到 3')
@@ -88,6 +93,49 @@ test('好感度：降到 -1 再 -1 才进入破裂', () => {
   assert.equal(down3.state.broken, true)
   assert.equal(down3.changed, false)
   assert.equal(down3.note, 'broken-hold')
+})
+
+test('初始状态配置：默认 1，可按默认桶 / 自定义卡 / 内置模板覆盖', () => {
+  const snapshot = {
+    ui: {
+      defaultInitialAffection: 2,
+      defaultEmotionWeights: [0, 0, 100, 0],
+      templateProfiles: { tpl_cold: { initialAffection: 0, emotionWeights: [100, 0, 0, 0] } },
+    },
+    cards: [{ id: 'c1', initialAffection: 3, emotionWeights: [0, 0, 0, 100] }],
+  }
+  assert.deepEqual(cardProfile(snapshot, 'default'), { initialAffection: 2, emotionWeights: [0, 0, 100, 0] })
+  assert.deepEqual(cardProfile(snapshot, 'tpl_cold'), { initialAffection: 0, emotionWeights: [100, 0, 0, 0] })
+  assert.deepEqual(cardProfile(snapshot, 'tpl_genki'), { initialAffection: 1, emotionWeights: [10, 30, 40, 20] })
+  assert.deepEqual(cardProfile(snapshot, 'c1'), { initialAffection: 3, emotionWeights: [0, 0, 0, 100] })
+  assert.deepEqual(cardProfile({}, 'missing'), { initialAffection: 1, emotionWeights: [10, 30, 40, 20] })
+  assert.equal(normalizeInitialAffection(9), null)
+  assert.deepEqual(normalizeEmotionWeights({ 0: 1, 1: 2, 2: 3, 3: 4 }), [1, 2, 3, 4])
+  assert.equal(normalizeEmotionWeights([0, 0, 0, 0]), null)
+})
+
+test('初始好感与每日情绪重掷使用人设卡配置', () => {
+  const profile = { initialAffection: 0, emotionWeights: [100, 0, 0, 0] }
+  const state = initialState(0, fixedRandom(0.99), profile)
+  assert.equal(state.affection, 0)
+  assert.equal(state.emotion, 0, '权重全在 0 档时随机到 0.99 也只会是疲惫')
+  assert.equal(initialState(0, fixedRandom(0.5), { emotionWeights: [0, 0, 0, 100] }).emotion, 3)
+  const day1 = new Date(2026, 10, 28, 9, 0, 0).getTime()
+  const day2 = new Date(2026, 10, 29, 9, 0, 0).getTime()
+  const previous = ensureDailyEmotion(
+    { ...initialState(day1, fixedRandom(0.5)), dayKey: localDayKey(day1) },
+    day2,
+    fixedRandom(0.99),
+    profile,
+  )
+  assert.equal(previous.state.emotion, 0, '跨天重掷按人设卡权重')
+  const snapshot = { ui: { defaultInitialAffection: 2, defaultEmotionWeights: [0, 0, 100, 0] } }
+  const created = initialStateForBucket(snapshot, 'qq::default', day2, fixedRandom(0.5))
+  assert.equal(created.affection, 2)
+  assert.equal(created.emotion, 2)
+  const rerolled = ensureDailyEmotionFor(snapshot, 'qq::default', created, day2 + 86_400_000, fixedRandom(0.99))
+  assert.equal(rerolled.rerolled, true)
+  assert.equal(rerolled.state.emotion, 2)
 })
 
 test('破裂：两次 +1 才回到 0', () => {

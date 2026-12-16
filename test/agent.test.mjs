@@ -13,11 +13,12 @@ import path from 'node:path'
 
 import { apply, inject, name } from '../agent.js'
 import { createStore } from '../lib/store.js'
-import { FIXED_ITEM } from '../lib/defaults.js'
+import { FIXED_ITEM, FULL_ONLY_TOOLS } from '../lib/defaults.js'
 import { mp3Bytes } from './support/archives.mjs'
 
 function mount(dir, extra = {}) {
   const sections = []
+  const contexts = []
   const tools = []
   const executed = []
   const listeners = []
@@ -49,6 +50,14 @@ function mount(dir, extra = {}) {
         sections.push(section)
         return () => {}
       },
+      ...(extra.withRuntimeContext === false
+        ? {}
+        : {
+            context(entry) {
+              contexts.push(entry)
+              return () => {}
+            },
+          }),
     },
     tools: {
       register(definition) {
@@ -70,10 +79,17 @@ function mount(dir, extra = {}) {
   apply(ctx, { dataDir: dir, now: () => 1_700_000_000_000, home, ...(extra.config ?? {}) })
   return {
     sections,
+    contexts,
     tools,
     executed,
     listeners,
     intervalMs,
+    /** 触发本插件注册的事件监听（用于模拟 agent/created / agent/disposed）。 */
+    emit(event, payload) {
+      for (const item of listeners) {
+        if (item.event === event) item.handler(payload)
+      }
+    },
     /** 手动触发条件工具的同步轮询。 */
     tick() {
       intervalCallback?.()
@@ -94,6 +110,26 @@ function userMessage(source = { kind: 'user' }, text = '在吗') {
   return { id: 'm1', role: 'user', content: [{ type: 'text', text }], source }
 }
 
+/** 一个带独立 agent 作用域的假 agent：restrict 调用会被记录下来。 */
+function fakeAgent(presetId = 'companion', id = 'a1') {
+  const masks = []
+  const agent = {
+    session: { id: `session-${id}`, header: { id: `session-${id}`, agentPreset: presetId } },
+    ctx: {
+      tools: {
+        restrict(filter) {
+          const entry = { filter, disposed: false }
+          masks.push(entry)
+          return () => {
+            entry.disposed = true
+          }
+        },
+      },
+    },
+  }
+  return { agent, masks }
+}
+
 /** 取出注册好的 pre-step 监听器；找不到就直接让测试失败。 */
 function preStep(listeners) {
   const entry = listeners.find((item) => item.event === 'agent/pre-step')
@@ -108,6 +144,16 @@ function toolOf(tools, name) {
   const entry = tools.find((item) => item.definition.name === name)
   assert.ok(entry, `没有注册工具 ${name}`)
   return entry
+}
+
+/** 把系统片段和运行时上下文拼起来，模拟模型实际看到的本插件贡献。 */
+function promptText(mounted, context) {
+  return [
+    ...mounted.sections.map((section) => section.text(context)),
+    ...mounted.contexts.map((entry) => entry.text(context)),
+  ]
+    .filter(Boolean)
+    .join('\n\n')
 }
 
 test('预设插件：导出形态', () => {
@@ -127,6 +173,59 @@ test('预设插件：注册一个动态片段，关闭插值，顺序在人设�
   assert.equal(typeof section.text, 'function')
   const text = section.text()
   assert.ok(text.startsWith(FIXED_ITEM))
+})
+
+test('提示词分层：稳定人设/规则留在系统提示词，状态/沉默/记忆/表情包走运行时上下文', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-agent-layers-'))
+  const stickerDir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-agent-layers-stickers-'))
+  fs.writeFileSync(path.join(stickerDir, '开心.png'), 'PNG')
+  const store = createStore({ dir })
+  await store.mutate((snapshot) => {
+    snapshot.cards.push({ id: 'c1', name: '小满', body: '你是小满，说话很轻。', createdAt: 1, updatedAt: 1 })
+    snapshot.ui.activeCardId = 'c1'
+    snapshot.states.c1 = { affection: 0, broken: false, emotion: 1, dayKey: '', tiers: null }
+    snapshot.memories.c1 = [{ id: 'm1', content: '对方喜欢雨天', createdAt: 1 }]
+    snapshot.ui.sticker = { enabled: true, dir: stickerDir }
+    return snapshot
+  })
+
+  const mounted = mount(dir, { config: { random: () => 0 } })
+  assert.equal(mounted.sections.length, 1)
+  assert.equal(mounted.contexts.length, 1)
+  assert.equal(mounted.contexts[0].name, 'companion:runtime')
+  assert.ok(mounted.contexts[0].order > 220, '运行时上下文排在宿主内置上下文之后')
+  assert.equal(mounted.contexts[0].interpolate, false)
+  assert.equal(mounted.contexts[0].required, true)
+
+  const system = mounted.sections[0].text()
+  const context = mounted.contexts[0].text()
+  assert.ok(system.includes(FIXED_ITEM))
+  assert.ok(system.includes('你是小满，说话很轻。'))
+  assert.ok(system.includes('## 回复长度'))
+  assert.ok(system.includes('## 关系与表达的堆叠规则'))
+  for (const dynamic of ['【当前状态】', '【本轮】', '【长期记忆】', '## 表情包']) {
+    assert.equal(system.includes(dynamic), false, `动态内容 ${dynamic} 不应留在稳定系统提示词里`)
+  }
+  for (const dynamic of ['【当前状态】', '【本轮】', '【长期记忆】', '## 表情包', '对方喜欢雨天']) {
+    assert.ok(context.includes(dynamic), `动态内容 ${dynamic} 应在运行时上下文里`)
+  }
+})
+
+test('旧宿主没有 systemPrompt.context 时回落到单个合并片段', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-agent-no-context-'))
+  const store = createStore({ dir })
+  await store.mutate((snapshot) => {
+    snapshot.states.default = { affection: 0, broken: false, emotion: 1, dayKey: '', tiers: null }
+    snapshot.memories.default = [{ id: 'm1', content: '旧宿主记忆', createdAt: 1 }]
+    return snapshot
+  })
+  const mounted = mount(dir, { withRuntimeContext: false, config: { random: () => 0 } })
+  assert.equal(mounted.sections.length, 1)
+  assert.equal(mounted.contexts.length, 0)
+  const text = mounted.sections[0].text()
+  assert.ok(text.includes('【当前状态】'))
+  assert.ok(text.includes('旧宿主记忆'))
+  assert.ok(text.includes('【本轮】'))
 })
 
 test('预设插件：片段每次求值都读最新存储（不缓存）', async () => {
@@ -445,18 +544,17 @@ test('提示词片段：按 context.session 解析 qqbot 用户，取该用户�
     return snapshot
   })
 
-  const section = mounted.sections[0]
-  const qqText = section.text({ session: { id: 'session-qq' } })
+  const qqText = promptText(mounted, { session: { id: 'session-qq' } })
   assert.ok(qqText.includes('QQ 记忆'))
   assert.equal(qqText.includes('本机记忆'), false)
   assert.ok(qqText.includes('好感度：4'))
 
-  const localText = section.text({ session: { id: 'session-unknown' } })
+  const localText = promptText(mounted, { session: { id: 'session-unknown' } })
   assert.ok(localText.includes('本机记忆'))
   assert.equal(localText.includes('QQ 记忆'), false)
 
   // 没有 session（少数宿主内部组装路径）也不能抛错。
-  assert.ok(section.text().includes('本机记忆'))
+  assert.ok(promptText(mounted, {}).includes('本机记忆'))
 })
 
 test('提示词片段：store 里的 userKey 作为映射文件缺失时的兜底', async () => {
@@ -471,7 +569,7 @@ test('提示词片段：store 里的 userKey 作为映射文件缺失时的兜�
     return snapshot
   })
   const mounted = mount(dir, { home })
-  const text = mounted.sections[0].text({ session: { id: 's1' } })
+  const text = promptText(mounted, { session: { id: 's1' } })
   assert.ok(text.includes('好感度：5'))
   assert.ok(text.includes('热恋'))
 })
@@ -495,7 +593,83 @@ test('提示词片段：老宿主不传 context.session 时，用 agent/created 
   assert.ok(created, '预设插件必须监听 agent/created 作为兜底')
   created.handler({ agent: { session: { id: 'session-bound' } } })
 
-  const text = mounted.sections[0].text()
+  const text = promptText(mounted)
   assert.ok(text.includes('被绑定会话的记忆'))
   assert.ok(text.includes('好感度：2'))
+})
+
+test('全工具模式：聊天模式给 agent 加 deny 遮罩，开关切换在运行中生效', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-agent-tools-'))
+  const mounted = mount(dir)
+  const { agent, masks } = fakeAgent()
+  mounted.emit('agent/created', { agent })
+  assert.equal(masks.length, 1)
+  assert.deepEqual(masks[0].filter, { deny: FULL_ONLY_TOOLS })
+  assert.equal(masks[0].disposed, false)
+
+  const store = createStore({ dir })
+  await store.mutate((snapshot) => {
+    snapshot.ui.tools.full = true
+    return snapshot
+  })
+  mounted.tick()
+  assert.equal(masks[0].disposed, true, '打开全工具模式后要撤掉遮罩')
+
+  await store.mutate((snapshot) => {
+    snapshot.ui.tools.full = false
+    return snapshot
+  })
+  mounted.tick()
+  assert.equal(masks.length, 2, '关回去后要重新加一张遮罩')
+  assert.equal(masks[1].disposed, false)
+  assert.deepEqual(masks[1].filter, { deny: FULL_ONLY_TOOLS })
+
+  mounted.emit('agent/disposed', { agent })
+  assert.equal(masks[1].disposed, true, 'agent 结束时要释放遮罩')
+})
+
+test('全工具模式：别的预设的 agent 不会被加遮罩', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-agent-tools-other-'))
+  const mounted = mount(dir)
+  const { agent, masks } = fakeAgent('standard')
+  mounted.emit('agent/created', { agent })
+  assert.equal(masks.length, 0)
+})
+
+test('全工具模式：插件加载时从活的 agent 列表补登记（热重载 / 已有会话）', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-agent-tools-catchup-'))
+  const { agent, masks } = fakeAgent()
+  mount(dir, { services: { agents: { list: () => [agent] } } })
+  assert.equal(masks.length, 1)
+  assert.deepEqual(masks[0].filter, { deny: FULL_ONLY_TOOLS })
+})
+
+test('全工具模式：0.2.x 的 restrict 不接受未知工具名，遮罩只带当前存在的工具', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-agent-tools-old-'))
+  const mounted = mount(dir)
+  const known = new Set(['subagent', 'plugin_manager', 'companion_speak'])
+  const masks = []
+  const agent = {
+    session: { id: 'session-old', header: { id: 'session-old', agentPreset: 'companion' } },
+    ctx: {
+      tools: {
+        definitions(scope) {
+          assert.equal(scope, agent)
+          return [...known].map((name) => ({ name }))
+        },
+        restrict(filter) {
+          const unknown = filter.deny.filter((name) => !known.has(name))
+          if (unknown.length > 0) throw new Error(`unknown tools: ${unknown.join(',')}`)
+          const entry = { filter, disposed: false }
+          masks.push(entry)
+          return () => {
+            entry.disposed = true
+          }
+        },
+      },
+    },
+  }
+  mounted.emit('agent/created', { agent })
+  assert.equal(masks.length, 1, '未知名字不能导致整次 restrict 失败')
+  assert.deepEqual([...masks[0].filter.deny].sort(), ['plugin_manager', 'subagent'])
 })

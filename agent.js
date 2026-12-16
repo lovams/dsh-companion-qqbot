@@ -1,18 +1,29 @@
 /**
  * 伴侣模式 · 预设内插件（`dsh-companion-qqbot/agent`）。
  *
- * 只做四件事，并且都限制在本 agent 作用域内，不影响其它会话：
- *   1. 注册动态系统提示词片段（固定条目 → 人设 → 状态 → 记忆 → 表情包 → 规则）
+ * 只做以下事情，并且都限制在本 agent 作用域内，不影响其它会话：
+ *   1. 注册稳定系统提示词片段与人设贡献，并把状态/沉默/记忆/表情包放进
+ *      DSH 的运行时上下文（0.2.x 没有 context() 时回落到单个动态片段）
  *   2. 给每条入站用户消息末尾打一分钟级时间戳（`agent/pre-step`）
  *   3. 按开关注册/注销 `companion_speak` 语音工具（0.2.3 起没有 `{ when }`）
  *   4. 按开关注册/注销 `companion_sticker` 表情包工具（开启且填了文件夹时可见）
+ *   5. 全工具模式：按 agent 作用域 deny / 放开工程向工具
  */
 import fs from 'node:fs'
 import path from 'node:path'
 
 import { createStore, resolveDataDir } from './lib/store.js'
 import { createUserResolver } from './lib/identity.js'
-import { buildPromptText, SECTION_NAME, SECTION_ORDER } from './lib/prompt.js'
+import { FULL_ONLY_TOOLS } from './lib/defaults.js'
+import {
+  buildPromptText,
+  buildRuntimeContextText,
+  buildSystemPromptText,
+  RUNTIME_CONTEXT_NAME,
+  RUNTIME_CONTEXT_ORDER,
+  SECTION_NAME,
+  SECTION_ORDER,
+} from './lib/prompt.js'
 import { findSticker, prepareStickerFile, scanStickerDir, STICKER_TOOL_NAME, stickerNextAction } from './lib/sticker.js'
 import { stampMessage } from './lib/timestamp.js'
 import { toneIds } from './lib/tones.js'
@@ -79,6 +90,146 @@ export function apply(ctx, config = {}) {
     }
   }
 
+  // ── 全工具模式：按 agent 作用域加/撤工程向工具的遮罩 ───────────────────────
+  //
+  // 预设里挂了全部工具插件，但聊天模式必须在「每个 agent 自己的 scope」里
+  // deny。不要改到本插件自己的 preset scope：companion-prompt 和那些工具插件
+  // 同属预设 scope，restrict 只约束从祖先继承来的工具，管不到同层注册的工具。
+  // agent.ctx.tools.restrict 才是每个 agent 的独立作用域；开关打开时 disposer
+  // 撤掉遮罩，下一次 model step 就能看到完整工具集。
+  const presetId = typeof config.presetId === 'string' && config.presetId.trim() ? config.presetId.trim() : 'companion'
+  const toolMasks = new Map() // agent -> { dispose, failed }
+
+  const agentBelongs = (agent) => String(agent?.session?.header?.agentPreset ?? '') === presetId
+
+  /**
+   * 当前 agent 能看到的完整工程向工具名。
+   *
+   * 0.3.x 的 restrict 允许 deny 尚不存在的名字（PTC 根下 getAll 只列 run_code），
+   * 所以直接给完整名单；0.2.x 的 restrict 会拒绝未知名字，且没有 getAll，
+   * 只能从 definitions(agent) 里挑出真实存在的那部分。旧 version 的未知名字
+   * 若被传进去会让整次 restrict 抛错，导致聊天模式反向暴露全部工具。
+   */
+  const denyNamesForAgent = (agent) => {
+    const tools = agent?.ctx?.tools
+    if (!tools) return []
+    if (typeof tools.getAll === 'function') return FULL_ONLY_TOOLS
+    if (typeof tools.definitions === 'function') {
+      try {
+        const names = new Set(tools.definitions(agent).map((definition) => definition?.name))
+        return FULL_ONLY_TOOLS.filter((name) => names.has(name))
+      } catch {
+        return []
+      }
+    }
+    return FULL_ONLY_TOOLS
+  }
+
+  const toolMaskEntry = (agent) => {
+    let entry = toolMasks.get(agent)
+    if (!entry) {
+      entry = { dispose: null, denyKey: '', failedKey: '' }
+      toolMasks.set(agent, entry)
+    }
+    return entry
+  }
+
+  const releaseToolMask = (entry) => {
+    if (!entry) return
+    if (entry.dispose) {
+      try {
+        entry.dispose()
+      } catch {}
+      entry.dispose = null
+    }
+    entry.denyKey = ''
+    entry.failedKey = ''
+  }
+
+  const applyToolMask = (agent, entry) => {
+    if (!entry) return
+    const tools = agent?.ctx?.tools
+    if (!tools || typeof tools.restrict !== 'function') return
+    const deny = denyNamesForAgent(agent)
+    const key = deny.join('\u0000')
+    if (entry.dispose && entry.denyKey === key) return
+    if (entry.failedKey === key) return
+    if (entry.dispose) {
+      try {
+        entry.dispose()
+      } catch {}
+      entry.dispose = null
+      entry.denyKey = ''
+    }
+    if (deny.length === 0) return
+    try {
+      entry.dispose = tools.restrict({ deny })
+      entry.denyKey = key
+      entry.failedKey = ''
+    } catch (error) {
+      entry.failedKey = key
+      logger?.warn?.(`companion-mode: 给 agent 加工具限制失败：${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+
+  const trackAgent = (agent, trusted = false) => {
+    if (!agent) return undefined
+    const preset = agent.session?.header?.agentPreset
+    // 事件监听本身是 preset 作用域的；`trusted` 只是容忍没有 header 的旧测试/旧宿主。
+    // 有 header 且明确属于别的预设时，即使事件冒泡过来也不能动它。
+    if (preset !== undefined && String(preset) !== presetId) return undefined
+    if (preset === undefined && !trusted) return undefined
+    return toolMaskEntry(agent)
+  }
+
+  const syncAgentToolMasks = (snapshot) => {
+    const full = snapshot?.ui?.tools?.full === true
+    // 插件热重载或已有会话时，事件不一定补发；从活的 agent 列表补登记。
+    const agentsService = getService('agents')
+    if (typeof agentsService?.list === 'function') {
+      let live = []
+      try {
+        live = agentsService.list()
+      } catch {}
+      for (const agent of live) {
+        if (agentBelongs(agent)) toolMaskEntry(agent)
+      }
+    }
+    for (const [agent, entry] of toolMasks) {
+      if (full) releaseToolMask(entry)
+      else applyToolMask(agent, entry)
+    }
+  }
+
+  ctx.effect(() => {
+    const offCreated = ctx.on('agent/created', (payload) => {
+      const agent = payload?.agent
+      const entry = trackAgent(agent, true)
+      if (!entry) return
+      let snapshot
+      try {
+        snapshot = store.read()
+      } catch {
+        return
+      }
+      if (snapshot?.ui?.tools?.full === true) releaseToolMask(entry)
+      else applyToolMask(agent, entry)
+    })
+    const offDisposed = ctx.on('agent/disposed', (payload) => {
+      const agent = payload?.agent
+      const entry = toolMasks.get(agent)
+      if (!entry) return
+      releaseToolMask(entry)
+      toolMasks.delete(agent)
+    })
+    return () => {
+      if (typeof offCreated === 'function') offCreated()
+      if (typeof offDisposed === 'function') offDisposed()
+      for (const entry of toolMasks.values()) releaseToolMask(entry)
+      toolMasks.clear()
+    }
+  }, 'companion-mode: full tool masks')
+
   const engine = createTtsEngine({
     logger,
     getApiKey: async (scriptId) => {
@@ -94,7 +245,27 @@ export function apply(ctx, config = {}) {
     },
   })
 
-  // ── 动态提示词片段 ────────────────────────────────────────────────────────
+  // ── 提示词贡献 ────────────────────────────────────────────────────────────
+  //
+  // 稳定的固定条目 / 人设 / 规则放进系统提示词；状态、沉默骰子、长期记忆、
+  // 表情包每轮都可能变，0.3.x 起改由 `systemPrompt.context` 承载。DSH 只会在
+  // 内容真的变化时把它记成运行时上下文快照，不会再把「本轮沉默」当成
+  // companion:preset 的整段替换，每次对话都追加一条 system prompt update。
+  // 0.2.x 没有 context() 时回落到单个片段，行为与之前一致。
+  const runtimeContextSupported = typeof ctx.systemPrompt.context === 'function'
+  const promptOptions = (context) => ({
+    silenceRoll: random(),
+    userKey: userKeyForSession(context?.session),
+  })
+  const readPrompt = (context, builder) => {
+    try {
+      return builder(store.read(), promptOptions(context))
+    } catch (error) {
+      logger?.warn?.(`companion-mode: 组装提示词失败：${error?.message ?? error}`)
+      return ''
+    }
+  }
+
   ctx.effect(
     () =>
       ctx.systemPrompt.section({
@@ -102,21 +273,26 @@ export function apply(ctx, config = {}) {
         order: SECTION_ORDER,
         // 人设卡正文是用户自由输入，可能包含 {{…}}；关掉插值避免组装报错。
         interpolate: false,
-        text: (context) => {
-          try {
-            // 沉默骰子每轮掷一次：只在「好感 + 情绪」低档时才会被用上。
-            return buildPromptText(store.read(), {
-              silenceRoll: random(),
-              userKey: userKeyForSession(context?.session),
-            })
-          } catch (error) {
-            logger?.warn?.(`companion-mode: 组装提示词失败：${error?.message ?? error}`)
-            return ''
-          }
-        },
+        text: (context) => readPrompt(context, runtimeContextSupported ? buildSystemPromptText : buildPromptText),
       }),
     'companion-mode: prompt section',
   )
+
+  if (runtimeContextSupported) {
+    ctx.effect(
+      () =>
+        ctx.systemPrompt.context({
+          name: RUNTIME_CONTEXT_NAME,
+          order: RUNTIME_CONTEXT_ORDER,
+          // 记忆正文、表情包文件名同样是用户可写内容，不能参与 {{…}} 插值。
+          interpolate: false,
+          // 伴侣的状态/记忆是角色行为的一部分，不随宿主的可选运行时上下文开关关闭。
+          required: true,
+          text: (context) => readPrompt(context, buildRuntimeContextText),
+        }),
+      'companion-mode: runtime context',
+    )
+  }
 
   // ── 消息时间戳 ────────────────────────────────────────────────────────────
   //
@@ -346,6 +522,8 @@ export function apply(ctx, config = {}) {
 
     if (stickerOn && !registrations.sticker) registrations.sticker = register(stickerTool)
     else if (!stickerOn) unregister('sticker')
+
+    syncAgentToolMasks(snapshot)
   }
 
   // 必须轮询而不是只在 pre-step 同步：`ToolStep.capture` 发生在 `agent/pre-step` 之前，
