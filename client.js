@@ -324,14 +324,14 @@ window.__ModuleLoader__.load({
                   checked: view.activeCardId === null,
                   onChange: () => run('card.enable', { id: null }),
                 }),
-                h('span', { style: S.label }, '不启用（使用「默认」桶）'),
+                h('span', { style: S.label }, '不启用（使用默认人设）'),
               ),
             ),
           ),
           h(
             'p',
             { style: S.hint },
-            '最多 5 张自定义卡；内置模板不计入上限。单选启用。删除会连同该卡的好感、情绪、记忆与分析日志一起删除，数据不迁移也不合并。',
+            '最多 5 张自定义卡；内置模板不计入上限。单选启用。删除后，这张卡的好感、情绪、记忆和分析日志会一起删除，无法恢复。',
           ),
           cards.length === 0
             ? h('p', { style: S.hint }, '还没有人设卡。')
@@ -431,7 +431,6 @@ window.__ModuleLoader__.load({
     function StateTab({ view, run, busy, userKey, onSelectUser }) {
       const users = view.users ?? []
       const selectedUserKey = userKey ?? view.selectedUserKey ?? users[0]?.userKey ?? 'local'
-      const selectedUser = users.find((entry) => entry.userKey === selectedUserKey) ?? view.selectedUser ?? {}
       const isolation = view.isolation ?? {}
       const [selected, setSelected] = useState(view.buckets?.[0]?.id ?? 'default')
       const bucket = (view.buckets ?? []).find((entry) => entry.id === selected) ?? view.buckets?.[0]
@@ -450,7 +449,7 @@ window.__ModuleLoader__.load({
             : null,
         )
       }, [bucket?.id, bucket?.profile?.initialAffection, (bucket?.profile?.emotionWeights ?? []).join(',')])
-      if (!bucket) return h('p', { style: S.hint }, '暂无可用数据桶。')
+      if (!bucket) return h('p', { style: S.hint }, '还没有可查看的记录。')
 
       const tierKeys = ['-1', '0', '1', '2', '3', '4', '5']
       const profile = profileDraft ?? {
@@ -461,6 +460,12 @@ window.__ModuleLoader__.load({
       const affectionValues = view.affectionValues ?? [-1, 0, 1, 2, 3, 4, 5]
       const emotionValues = view.emotionValues ?? [0, 1, 2, 3]
       const emotionLabels = view.emotionLabels ?? {}
+      const scopeHint =
+        isolation.enabled === false
+          ? '当前所有聊天共用一份状态与记忆。'
+          : isolation.available === false
+            ? '还没有收到 QQ 消息；收到后会在这里出现对应的聊天对象。'
+            : '每个 QQ 好友或群的好感、情绪与记忆分开保存。'
 
       return h(
         'div',
@@ -471,7 +476,7 @@ window.__ModuleLoader__.load({
           h(
             'div',
             { style: S.row },
-            h('h4', { style: S.panelTitle }, '数据用户'),
+            h('h4', { style: S.panelTitle }, '聊天对象'),
             h(
               'div',
               { style: { maxWidth: 320 } },
@@ -486,23 +491,8 @@ window.__ModuleLoader__.load({
                 })),
               }),
             ),
-            h('div', { style: { flex: 1 } }),
-            h(
-              'span',
-              { style: S.badge(selectedUser.isLocal ? undefined : isolation.enabled === false ? undefined : 'success') },
-              selectedUser.isLocal ? '本机桶' : isolation.enabled === false ? '旧用户桶（未合并）' : '已隔离',
-            ),
           ),
-          h('p', { style: S.hint }, isolation.note ?? '私聊按 QQ 用户隔离；群聊按群隔离。'),
-          h(
-            'p',
-            { style: S.hint },
-            isolation.enabled === false
-              ? '配置里关闭了多用户隔离：所有会话共用本机桶，行为与 0.3.x 相同。旧用户的数据桶不会自动合并，仍可在上面的下拉框里切换查看或清理。'
-              : isolation.available === false
-                ? `未读到 qqbot 的会话映射（${isolation.qqbotDataDir || '~/.dsh-qqbot'}/model-prefs.json）：当前只显示本机桶。收到第一条 QQ 消息后会出现对应的用户。`
-                : `每个人设卡的状态、情绪、长期记忆与复盘进度都按用户分开存放；人设卡本身（正文、档位文案）仍是全局共享的。`,
-          ),
+          h('p', { style: S.hint }, scopeHint),
         ),
         h(
           'div',
@@ -538,7 +528,7 @@ window.__ModuleLoader__.load({
               h('strong', null, bucket.state.lastAnalysisAtText),
               h('span', { style: S.hint }, bucket.state.lastAnalysisReason || '（暂无）'),
             ),
-            h('div', { style: S.col }, h('span', { style: S.label }, '长期记忆'), h('strong', null, `${bucket.memories.length} 条`), h('span', { style: S.hint }, `注入上限 20 条 / 1000 字`)),
+            h('div', { style: S.col }, h('span', { style: S.label }, '长期记忆'), h('strong', null, `${bucket.memories.length} 条`), h('span', { style: S.hint }, '最多带入对话 20 条、约 1000 字')),
           ),
           h('hr', { style: S.hr }),
           h(
@@ -555,16 +545,6 @@ window.__ModuleLoader__.load({
               children: '解除破裂',
             }),
           ),
-          h(
-            'p',
-            { style: S.hint },
-            '好感范围 -1…5；空闲分析在普通对话里最多推到 3（亲密），4（相恋）只在出现表白或确认关系时进入，5（热恋）还要求明确的热恋表达。只有 -1 时继续 -1 才会进入「已破裂」。破裂后第一次 +1 仅解除破裂（好感仍为 -1），再一次 +1 才回到 0。',
-          ),
-          h(
-            'p',
-            { style: S.hint },
-            '上面的「好感 +1」是手动操作，可以直接越过 3 档（用来调状态或测试 4/5 档）；空闲分析不会这样跳。',
-          ),
         ),
         h(
           'div',
@@ -573,7 +553,7 @@ window.__ModuleLoader__.load({
           h(
             'p',
             { style: S.hint },
-            '这些是当前人设（或「默认」那一组）的起点，同一张卡的所有用户共享。初始好感只在新用户或新卡首次聊天时使用；情绪分布用于每日重掷。已经存在的状态不会被改写，当前数值仍可用上面的 ±1 手动调整。内置模板需先启用后才会出现在上方的数据桶下拉里。',
+            '这些是当前人设的起点，同一张卡下所有聊天对象共用。初始好感只在第一次聊天时生效；每日情绪按这里的比例抽取。已经保存的状态不会被改写，当前数值可用上面的 ±1 调整。内置模板要先启用，才会出现在上方的选项中。',
           ),
           h(
             'div',
@@ -598,7 +578,7 @@ window.__ModuleLoader__.load({
           h(
             Field,
             {
-              label: '每日情绪分布（四个 0–100 的相对权重，自动归一）',
+              label: '每日情绪分布（数字越大越容易出现）',
               hint: `${emotionLabels[0] ?? '疲惫'} / ${emotionLabels[1] ?? '低落'} / ${emotionLabels[2] ?? '平常'} / ${
                 emotionLabels[3] ?? '高涨'
               }；不用凑满 100，至少一个大于 0。`,
@@ -661,8 +641,8 @@ window.__ModuleLoader__.load({
             'p',
             { style: S.hint },
             bucket.isTemplate
-              ? '这张卡是内置模板：七段文字会随当前状态进入运行时上下文；改动只保存为覆盖值，点「恢复默认」会回到模板自带的写法。'
-              : '这七段文字会随当前状态进入运行时上下文，控制该档位的距离与语气；它属于这张人设卡，所有用户共享同一份。改动下一次请求即生效。',
+              ? '这张卡是内置模板：这七段文字会告诉模型在不同关系阶段怎么说话。改动只对这张模板生效，点「恢复默认」会回到模板自带的写法。'
+              : '这七段文字会告诉模型在不同关系阶段怎么说话；同一张卡下所有聊天对象共用一份。改动下一次对话生效。',
           ),
           tiers
             ? h(
@@ -789,7 +769,7 @@ window.__ModuleLoader__.load({
         review.lastReviewOk === false && review.lastReviewReason
           ? h('p', { style: S.error }, `上次复盘未生效：${review.lastReviewReason}`)
           : null,
-        review.nextAttemptAtText ? h('p', { style: S.hint }, `失败后会退避到 ${review.nextAttemptAtText} 再自动重试。`) : null,
+        review.nextAttemptAtText ? h('p', { style: S.hint }, `失败后会等到 ${review.nextAttemptAtText} 再自动重试。`) : null,
         h(
           'div',
           { style: S.row },
@@ -797,7 +777,7 @@ window.__ModuleLoader__.load({
             kind: 'primary',
             disabled: busy || bucket.memories.length === 0,
             onClick: () => {
-              // 复盘一次最多移除 80%：大桶手动触发前确认一次，避免误点后删掉太多。
+              // 复盘一次最多移除 80%：记忆多时手动触发前确认一次，避免误点后删掉太多。
               if (
                 bucket.memories.length > 20 &&
                 !window.confirm(
@@ -822,15 +802,7 @@ window.__ModuleLoader__.load({
     // ── 回复（沉默） ────────────────────────────────────────────────────────
     function ReplyTab({ view, run }) {
       const reply = view.reply ?? {}
-      const bucket = reply.activeBucket ?? {}
       const enabled = reply.silenceEnabled === true
-      const escalated = bucket.escalated === true
-      const threshold = reply.threshold ?? 1
-      const statusText = !enabled
-        ? '当前已关闭：提示词里不会出现任何沉默规则，和 0.2.0 完全一样。'
-        : escalated
-          ? `好感 ${bucket.affection} + 今日情绪 ${bucket.emotion} = ${bucket.score}，不高于 ${threshold}：沉默是默认选择，每一轮另有约 ${bucket.probabilityPct}% 的概率被额外要求「不想接这句话」。`
-          : `好感 ${bucket.affection} + 今日情绪 ${bucket.emotion} = ${bucket.score}，高于 ${threshold}：只走基础规则（话没说完、或对方素质差时可以只回一个空格）。`
 
       return h(
         'div',
@@ -841,7 +813,7 @@ window.__ModuleLoader__.load({
           h(
             'div',
             { style: S.row },
-            h('h4', { style: S.panelTitle }, '沉默'),
+            h('h4', { style: S.panelTitle }, '回复方式'),
             h('div', { style: { flex: 1 } }),
             h(Switch, {
               checked: enabled,
@@ -852,48 +824,7 @@ window.__ModuleLoader__.load({
           h(
             'p',
             { style: S.hint },
-            '勾选后，提示词里会多一条「可以不回」的规则：话没说完、敷衍的招呼、挑衅之类的消息，它可能只输出一个半角空格（U+0020）就结束这一轮 —— 聊天窗口里不会出现任何消息。',
-          ),
-          h('p', { style: S.hint }, '取消勾选则提示词里一个字都不加。'),
-          h(
-            'p',
-            { style: S.hint },
-            '低档时每一轮都会重掷骰子，命中与否只改运行时上下文（不再每轮重写系统提示词）：系统提示词前缀不再整段失效，但运行时上下文快照仍可能影响速度与费用，不影响回复内容。',
-          ),
-        ),
-        h(
-          'div',
-          { style: S.panel },
-          h(
-            'div',
-            { style: S.row },
-            h('h4', { style: S.panelTitle }, '当前倾向'),
-            h(
-              'span',
-              { style: S.badge(escalated && enabled ? 'danger' : 'success') },
-              escalated && enabled ? `沉默倾向：提高（约 ${bucket.probabilityPct}%）` : '沉默倾向：只走基础规则',
-            ),
-            h('div', { style: { flex: 1 } }),
-            h('span', { style: S.badge() }, `数据桶：${bucket.name ?? '默认'}`),
-          ),
-          h(
-            'div',
-            { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 8 } },
-            h('div', { style: S.col }, h('span', { style: S.label }, '好感度'), h('strong', null, `${bucket.affection} · ${bucket.affectionLabel ?? ''}`)),
-            h('div', { style: S.col }, h('span', { style: S.label }, '今日情绪'), h('strong', null, `${bucket.emotion} · ${bucket.emotionLabel ?? ''}`)),
-            h('div', { style: S.col }, h('span', { style: S.label }, '合计（好感 + 情绪）'), h('strong', null, String(bucket.score ?? '—'))),
-            h('div', { style: S.col }, h('span', { style: S.label }, '本轮额外沉默概率'), h('strong', null, `${bucket.probabilityPct ?? 0}%`)),
-          ),
-          h('p', { style: S.hint }, statusText),
-          h(
-            'p',
-            { style: S.hint },
-            '概率只在「好感 + 情绪 ≤ 1」时生效：疏远 + 疲惫 80%、疏远 + 低落 70%、疏远 + 平常 45%、中立 + 疲惫 30%、中立 + 低落 20%；关系破裂再 +15%。合计更高时不掷骰，只按基础规则走。',
-          ),
-          h(
-            'p',
-            { style: S.hint },
-            '这一档里被点名的场景（话没说完、敷衍的招呼、挑衅…）本来就更倾向不回；上面的概率是每轮额外再推一把的机会。',
+            '开启后，模型会根据聊天氛围决定要不要回；关闭后，每一轮都会正常回复。',
           ),
         ),
       )
@@ -907,7 +838,6 @@ window.__ModuleLoader__.load({
         setDir(sticker.dir ?? '')
       }, [sticker.dir])
       const enabled = sticker.enabled === true
-      const names = sticker.names ?? []
       const count = sticker.count ?? 0
       const statusTone = !enabled ? undefined : !sticker.ok ? 'danger' : count > 0 ? 'success' : undefined
       const statusText = !enabled
@@ -940,13 +870,13 @@ window.__ModuleLoader__.load({
           h(
             'p',
             { style: S.hint },
-            '自己准备一批表情包图片放进一个文件夹，把文件夹路径填在下面即可。插件只读这个目录：不联网、不上传，模型从文件名里挑一张，再通过 QQ 的发送工具发出去。路径可以在工作区外 —— 读目录的是宿主插件本身，不经过 agent 的 bash / 文件工具，`workspace-write` 不会挡它。',
+            '自己准备一批表情包图片，放进一个文件夹，把路径填在下面。文件夹放在电脑里的任意位置都可以；模型会按文件名挑一张，再通过 QQ 发出去。',
           ),
           h(
             Field,
             {
               label: '文件夹路径',
-              hint: '填绝对路径（Windows 例：D:\\stickers\\小满；Linux 例：/home/me/stickers）。最多下探 2 层子目录。',
+              hint: '填完整的文件夹路径（例如 D:\\stickers\\小满 或 /home/me/stickers）。最多会查看两层子文件夹。',
             },
             h(
               'div',
@@ -965,25 +895,14 @@ window.__ModuleLoader__.load({
             { style: S.row },
             h('span', { style: S.badge(statusTone) }, statusText),
             h('span', { style: S.badge() }, `支持 ${(sticker.formats ?? []).join(' / ')}`),
-            h('span', { style: S.badge() }, '联网获取：未开启'),
             h('div', { style: { flex: 1 } }),
             Btn({ kind: 'ghost', disabled: busy, onClick: () => run('noop'), children: '重新扫描' }),
           ),
-          h('p', { style: S.hint }, `单目录最多收录 ${sticker.maxFiles ?? 200} 张；提示词里最多列出前 ${sticker.promptMax ?? 60} 张。`),
-          names.length === 0
-            ? h('p', { style: S.hint }, sticker.ok ? '这个文件夹里还没有支持格式的图片。' : '填一个存在的文件夹，保存后这里会列出文件名。')
-            : h(
-                'div',
-                { style: { display: 'flex', flexWrap: 'wrap', gap: 6, maxHeight: 220, overflow: 'auto' } },
-                names.map((name) => h('span', { key: name, style: S.badge() }, name)),
-              ),
-          sticker.truncated
-            ? h('p', { style: S.hint }, `这里只显示前 ${names.length} 张；优先用提示词里列出的那些。`)
-            : null,
+          h('p', { style: S.hint }, `一个文件夹最多读取 ${sticker.maxFiles ?? 200} 张。`),
           h(
             'p',
             { style: S.hint },
-            '文件名就是模型看到的标签，建议用「开心」「委屈」「晚安」这类直观命名。本版只支持本地文件夹，暂不联网获取表情包。',
+            '文件名会告诉模型这张图代表什么，建议用「开心」「委屈」「晚安」这类直观的名字。',
           ),
         ),
       )
@@ -1302,21 +1221,6 @@ window.__ModuleLoader__.load({
                       ),
                     )
                   : null,
-                h(
-                  Field,
-                  {
-                    label: '默认语气',
-                    hint: '模型每次合成还能用 tone 参数从预置里挑一个覆盖它；这里只是没指定时的默认值。',
-                  },
-                  h(Select, {
-                    value: voice.toneDefault ?? 'chat',
-                    onChange: (value) => run('voice.set', { toneDefault: value }),
-                    options: (voice.tones ?? []).map((tone) => ({ value: tone.id, label: tone.label })),
-                  }),
-                ),
-                script?.supportsTone === false
-                  ? h('p', { style: S.hint }, '当前脚本的协议没有风格指令字段，语气设置对它不生效。')
-                  : null,
                 cloneMode
                   ? h(
                       'div',
@@ -1364,12 +1268,8 @@ window.__ModuleLoader__.load({
                     label: `API-KEY（${script?.label ?? ''}）`,
                     hint:
                       isVendor && draftKind === 'script'
-                        ? `存储在 DSH 凭据中心（ref: ${script?.keyRef ?? ''}）。脚本从 stdin 的 apiKey 字段收到它；不需要 key 的厂商可以留空。`
-                        : `存储在 DSH 凭据中心（ref: ${script?.keyRef ?? ''}），不会出现在配置文件里。${
-                            (script?.keyFallbacks ?? []).length
-                              ? `未填写时也会尝试已有的 ${script.keyFallbacks.join(' / ')}。`
-                              : ''
-                          }`,
+                        ? '存储在 DSH 凭据中心。脚本会从 stdin 的 apiKey 字段收到它；不需要 key 的厂商可以留空。'
+                        : '存储在 DSH 凭据中心，不会出现在配置文件里。',
                   },
                   h(
                     'div',

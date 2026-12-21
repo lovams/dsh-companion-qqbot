@@ -142,7 +142,7 @@ test('mimo：api-key 头、assistant 消息、audio 字段，从 message.audio.d
   assert.equal(request.url, 'https://api.xiaomimimo.com/v1/chat/completions')
   assert.equal(request.init.headers['api-key'], 'sk-mimo')
   assert.equal(request.init.headers.Authorization, undefined)
-  // 默认语气（未配置 toneDefault）也必须带上防播报腔的指令
+  // 没有指定语气时也必须带上防播报腔的日常语气指令
   assert.equal(request.body.messages.length, 2)
   assert.equal(request.body.messages[0].role, 'user')
   assert.match(request.body.messages[0].content, /播音腔/)
@@ -161,7 +161,7 @@ test('mimo：tone=none 不发送指令消息，只留 assistant 正文', async (
     },
     getApiKey: async () => 'k',
   })
-  await engine.synthesize({ text: '你好', voice: baseVoice({ toneDefault: 'none' }) })
+  await engine.synthesize({ text: '你好', voice: baseVoice(), tone: 'none' })
   assert.deepEqual(body.messages, [{ role: 'assistant', content: '你好' }])
 })
 
@@ -182,7 +182,7 @@ test('mimo：指定语气把对应指令放进 user 消息，正文仍只在 ass
   assert.deepEqual(body.messages[1], { role: 'assistant', content: '晚安' })
 })
 
-test('mimo：未知语气回落到默认语气，而不是静默丢弃', async () => {
+test('mimo：未知语气回落到日常语气，而不是静默丢弃', async () => {
   let body
   const engine = createTtsEngine({
     fetch: async (_url, init) => {
@@ -239,11 +239,11 @@ test('qwen 默认音色：input.text + input.voice，Bearer 鉴权，从 output.
   assert.deepEqual(body.input.text, '你好')
   assert.equal(body.input.voice, 'longanhuan_v3.1')
   assert.equal(body.input.format, 'wav')
-  // 默认语气走官方 input.instruction 字段
+  // 日常语气走官方 input.instruction 字段
   assert.equal(body.input.instruction, toneInstruction(DEFAULT_TONE_ID))
 })
 
-test('qwen：tone 覆盖默认语气；tone=none 时不带 instruction 字段', async () => {
+test('qwen：tone 覆盖日常语气；tone=none 时不带 instruction 字段', async () => {
   const bodies = []
   const engine = createTtsEngine({
     fetch: async (url, init) => {
@@ -554,7 +554,7 @@ test('自定义厂商脚本 id：前缀与凭据 ref 都是稳定的', () => {
   assert.equal(isVendorScriptId('minimax'), false)
   assert.equal(vendorKeyRef('v_abc'), 'TTS_CUSTOM_V_ABC_API_KEY')
   assert.deepEqual(keyChain(vendorScriptId('v_abc')), ['TTS_CUSTOM_V_ABC_API_KEY'])
-  assert.deepEqual(keyChain('minimax'), ['TTS_MINIMAX_API_KEY', 'MINIMAX_API_KEY'])
+  assert.deepEqual(keyChain('minimax'), ['TTS_MINIMAX_API_KEY'])
   assert.ok(findVendor({ vendors: [{ id: 'v_abc' }] }, vendorScriptId('v_abc')))
 })
 
@@ -578,13 +578,13 @@ test('参考音频校验：格式、体积、空数据', () => {
   assert.equal(validateRefAudio({ name: 'a.WAV', data: 'A'.repeat(400) }).ok, true)
 })
 
-test('凭据 ref 覆盖所有内置脚本，且 mimo/qwen/minimax 可回落到通用 key', () => {
+test('凭据 ref 覆盖所有内置脚本，且每个内置脚本只用自己的 key', () => {
   for (const id of ['mimo-2.5tts', 'mimo2.5tts-clone', 'qwen-audio-3.1-tts', 'qwen-audio-3.1-tts-next', 'minimax']) {
     assert.ok(KEY_REFS[id], `缺少 ${id} 的凭据 ref`)
     assert.ok(findScript(id), `缺少脚本 ${id}`)
     assert.equal(keyChain(id)[0], KEY_REFS[id], `${id} 专用 ref 必须排第一`)
+    assert.deepEqual(keyChain(id), [KEY_REFS[id]], `${id} 不再回落到通用环境 key`)
   }
-  assert.ok(keyChain('mimo-2.5tts').includes('MIMO_API_KEY'))
-  assert.ok(keyChain('qwen-audio-3.1-tts-next').includes('QIANWEN_API_KEY'))
-  assert.ok(keyChain('minimax').includes('MINIMAX_API_KEY'))
+  assert.equal(keyChain('qwen-audio-3.1-tts-next').includes('QIANWEN_API_KEY'), false)
+  assert.equal(keyChain('qwen-audio-3.1-tts-next').includes('DASHSCOPE_API_KEY'), false)
 })

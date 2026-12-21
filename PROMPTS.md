@@ -72,7 +72,7 @@ node scripts/dump-prompt.mjs --roll 0.5      # 指定本轮沉默骰子（默认
 `agent/pre-step` 开头再兜底同步。关闭开关会调用 disposer 注销工具。
 
 两个工具的 description 都强调**只准备文件、不负责发送**：拿到 `file_path` 后必须由模型自己调
-`qqbot_send_file`（或非 QQ 会话用 `present`）。原因见 [STATE.md](./STATE.md) 第 2 节第 6 条。
+`qqbot_send_file`（或非 QQ 会话用 `present`）。原因见 [HISTORY.md](./HISTORY.md) 第 2 节第 6 条。
 
 预设里还挂载了标准预设的工程向工具（子 agent / workflow / plan / goal / todo / job / 文档 / skill / plugin / cordis 等）。聊天模式下，`agent.js` 在**每个 agent 的作用域**用 `ctx.tools.restrict({ deny: FULL_ONLY_TOOLS })` 隐藏这些名字；`ui.tools.full === true` 时撤销遮罩。`FULL_ONLY_TOOLS` 定义在 [lib/defaults.js](./lib/defaults.js)。工具定义与 guidance 会随遮罩变化；某些工具插件用 `systemPrompt.section()` 注册的固定说明（如 `tool:goal`、`tool:workflow`）和技能目录不随工具限制消失，这是聊天模式仍可能看到的内容。
 
@@ -145,13 +145,13 @@ DSH 只在运行时上下文内容变化时，于当前对话尾部追加一条 
 1. 改对应常量 / 函数（上表的来源列）；
 2. `node scripts/dump-prompt.mjs --sections` 看系统提示词与运行时上下文两层的实际效果；
 3. `npm test`（[test/prompt.test.mjs](./test/prompt.test.mjs) 断言了段的顺序、关键字与分段视图一致性）；
-4. **重启 DSH** —— `lib/*.js` 不热替换（见 [STATE.md](./STATE.md) 第 3 节）。
+4. **重启 DSH** —— `lib/*.js` 不热替换（见 [HISTORY.md](./HISTORY.md) 第 3 节）。
 
 改动时的几个约定：
 
 - `FIXED_ITEM` 是用户指定的**逐字原文**（两句之间挂 `sleep 1`），不要改。
 - 保密块里的「机制名词」清单要和设置页、README 的用词同步，否则模型会换个词说出来。
-- 语气菜单、设置页下拉、MiniMax 的 `emotion` 映射都来自同一份 `TONES`（[lib/tones.js](./lib/tones.js)），改一处三处一起变。
+- 语气菜单与 MiniMax 的 `emotion` 映射都来自同一份 `TONES`（[lib/tones.js](./lib/tones.js)），改一处两处一起变；设置页不再提供默认语气选项。
 - 沉默的边界由 `SILENCE_SCORE_MAX` 决定，场景清单在 `SILENCE_LOW_SIGNALS`，概率表在 `SILENCE_NUDGE_P`。
 
 ## 8. 不在这里的东西

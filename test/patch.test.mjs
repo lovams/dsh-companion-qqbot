@@ -104,7 +104,7 @@ test('终端工具保持关闭后台任务（避免聊天模式露出残缺能�
 })
 
 test('DSH 版本范围覆盖已验证的 0.2.x 与 0.3.x', () => {
-  assert.equal(manifest.version, '0.4.5')
+  assert.equal(manifest.version, '0.4.6')
   // `^0.2.2-rc.3` 只覆盖到 <0.3.0-0；宿主升到 0.3 后必须显式加 `^0.3.0-rc.1`，否则被判 incompatible-version。
   assert.equal(manifest.engines.dsh, '^0.2.2-rc.3 || ^0.3.0-rc.1')
   assert.equal(manifest.dsh.engines.dsh, '^0.2.2-rc.3 || ^0.3.0-rc.1')

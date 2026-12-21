@@ -329,7 +329,7 @@ export function apply(ctx, config = {}) {
   const speakTool = {
     name: 'companion_speak',
     description:
-      `把一句话合成为语音文件并落盘，返回 file_path。可用 \`tone\` 选一种预设语气（见系统提示词里的语气菜单），不传就用设置页的默认语气。**它不负责发送**：拿到 file_path 后，你必须再调用 ${QQ_SEND_TOOL} 把这个文件发出去（QQ 会话），或者用 present 交付。只在对方要求语音、或这句话用声音表达更自然时使用；一次只发一小段（一两句）。失败时不要反复重试，改用文字继续。`,
+      `把一句话合成为语音文件并落盘，返回 file_path。可用 \`tone\` 选一种预设语气（见系统提示词里的语气菜单），不传就用日常语气。**它不负责发送**：拿到 file_path 后，你必须再调用 ${QQ_SEND_TOOL} 把这个文件发出去（QQ 会话），或者用 present 交付。只在对方要求语音、或这句话用声音表达更自然时使用；一次只发一小段（一两句）。失败时不要反复重试，改用文字继续。`,
     parameters: {
       type: 'object',
       properties: {
@@ -340,7 +340,7 @@ export function apply(ctx, config = {}) {
         tone: {
           type: 'string',
           enum: toneIds(),
-          description: '语气预设 id（见系统提示词的「可用语气」）。省略则用设置页的默认语气。',
+          description: '语气预设 id（见系统提示词的「可用语气」）。省略则用日常语气。',
         },
       },
       required: ['text'],

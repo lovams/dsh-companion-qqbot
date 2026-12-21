@@ -346,12 +346,11 @@ test('采集范围：默认 im，可切到 preset，非法值回落 im', async (
   assert.equal(ctx.store.read().ui.analysis.scope, 'im', '非法值回落默认')
 })
 
-test('沉默开关：动作切换 + 视图给出当前倾向', async () => {
+test('沉默开关：动作切换，视图只返回开关状态', async () => {
   const ctx = setup()
   const initial = await ctx.bridge.buildState()
   assert.equal(initial.value.reply.silenceEnabled, true, '默认勾选')
-  assert.equal(initial.value.reply.threshold, 1)
-  assert.equal(initial.value.reply.activeBucket.id, 'default')
+  assert.deepEqual(Object.keys(initial.value.reply), ['silenceEnabled'])
 
   const off = await ctx.action('reply.set', { silenceEnabled: false })
   assert.equal(off.ok, true)
@@ -360,28 +359,19 @@ test('沉默开关：动作切换 + 视图给出当前倾向', async () => {
   const bad = await ctx.action('reply.set', {})
   assert.equal(bad.ok, false)
   assert.equal(bad.code, 'invalid-payload')
-
-  await ctx.action('reply.set', { silenceEnabled: true })
-  await ctx.store.mutate((snapshot) => {
-    snapshot.states.default = {
-      ...initialState(0, () => 0.5),
-      affection: -1,
-      emotion: 1,
-      dayKey: '2026-11-28',
-    }
-    return snapshot
-  })
-
-  const view = (await ctx.bridge.buildState()).value
-  assert.equal(view.reply.silenceEnabled, true)
-  assert.equal(view.reply.activeBucket.score, 0)
-  assert.equal(view.reply.activeBucket.escalated, true)
-  assert.equal(view.reply.activeBucket.probabilityPct, 70)
-  assert.equal(view.reply.activeBucket.affectionLabel.length > 0, true)
 })
 
 test('语音：凭据只写 ref、状态只回 configured', async () => {
   const ctx = setup()
+  ctx.keys.set('MIMO_API_KEY', 'generic-env-key')
+  const withoutOwnKey = await ctx.bridge.buildState()
+  assert.equal(
+    withoutOwnKey.value.voice.scripts.find((entry) => entry.id === 'mimo-2.5tts').hasKey,
+    false,
+    '不再读取 MIMO_API_KEY 这类通用 key',
+  )
+  ctx.keys.delete('MIMO_API_KEY')
+
   const set = await ctx.action('voice.key.set', { scriptId: 'mimo-2.5tts', value: '  sk-test  ' })
   assert.equal(set.ok, true)
   assert.equal(ctx.keys.get('TTS_MIMO_2_5TTS_API_KEY'), 'sk-test')
@@ -421,17 +411,14 @@ test('语音：只切模式时自动换成支持的脚本，不自造脏状态',
   assert.equal(ctx.store.read().ui.voice.script, 'mimo2.5tts-clone')
 })
 
-test('语音：默认语气可在设置页改，非法 id 被拒', async () => {
+test('语音：设置页不再暴露默认语气，模型按情境自己选', async () => {
   const ctx = setup()
-  const bad = await ctx.action('voice.set', { toneDefault: 'nope' })
-  assert.equal(bad.ok, false)
-  assert.equal(bad.code, 'invalid-tone')
-  const good = await ctx.action('voice.set', { toneDefault: 'whisper' })
-  assert.equal(good.ok, true)
-  assert.equal(ctx.store.read().ui.voice.toneDefault, 'whisper')
+  const legacy = await ctx.action('voice.set', { toneDefault: 'whisper' })
+  assert.equal(legacy.ok, true, '旧设置字段被忽略，不写入新状态')
+  assert.equal('toneDefault' in ctx.store.read().ui.voice, false)
   const view = await ctx.bridge.buildState()
-  assert.equal(view.value.voice.toneDefault, 'whisper')
-  assert.ok(view.value.voice.tones.some((tone) => tone.id === 'chat'))
+  assert.equal('toneDefault' in view.value.voice, false)
+  assert.equal('tones' in view.value.voice, false)
   const qwenClone = view.value.voice.scripts.find((entry) => entry.id === 'qwen-audio-3.1-tts-next')
   assert.equal(qwenClone.supportsInstruction, false, '克隆协议要如实告诉界面它不吃语气')
 })
@@ -830,8 +817,7 @@ test('设置页：用户列表 + 默认选中最近活跃用户 + 只返回该�
   assert.equal(view.selectedUser.label, 'QQ 用户 · 小明')
   assert.equal(view.isolation.enabled, true)
   assert.equal(view.isolation.available, true)
-  assert.equal(view.isolation.qqbotDataDir, '/tmp/dsh-qqbot')
-  assert.ok(view.isolation.note.includes('群聊按群隔离'))
+  assert.deepEqual(view.isolation, { enabled: true, available: true })
 
   const ids = view.buckets.map((bucket) => bucket.id)
   assert.deepEqual(ids, [`${QQ_A}::${card.id}`, `${QQ_A}::default`])
@@ -918,7 +904,7 @@ test('设置页：缺少 qqbot 映射时仍然只有本机桶，并如实标注'
   assert.equal(view.selectedUserKey, 'local')
   assert.equal(view.isolation.enabled, true, '没有 resolver 不等于用户关闭了隔离')
   assert.equal(view.isolation.available, false)
-  assert.ok(view.isolation.note.includes('未接入'))
+  assert.deepEqual(view.isolation, { enabled: true, available: false })
 })
 
 test('档位文案属于人设：改一次所有用户共享，不再按用户各存一份', async () => {

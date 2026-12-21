@@ -203,6 +203,13 @@ test('客户端模块：七个标签页用真实数据渲染不抛异常', async
     assert.ok(rendered.length > 100, `${tab} 标签页渲染结果过短`)
     assert.equal(rendered.includes('undefined'), false, `${tab} 标签页里出现了 undefined`)
     assert.ok(rendered.includes('伴侣') || rendered.includes('人设卡') || rendered.includes('语音'), `${tab} 标签页内容不符`)
+    const text = collectText(tree).join('\n')
+    assert.equal(text.includes('桶'), false, `${tab}：设置页不能出现「桶」这类术语`)
+    assert.equal(text.includes('已隔离'), false, `${tab}：设置页不展示隔离状态`)
+    assert.equal(text.includes('当前倾向'), false, `${tab}：回复页不再展示当前倾向`)
+    assert.equal(text.includes('默认语气'), false, `${tab}：不再提供默认语气选项`)
+    assert.equal(text.includes('QIANWEN_API_KEY'), false, `${tab}：不再提示通用的 API-KEY 回退`)
+    assert.equal(text.includes('workspace-write'), false, `${tab}：不向新手展示沙箱术语`)
   }
 })
 
@@ -333,7 +340,7 @@ test('样式回归：不得再用 brand-primary 当填充色（深色下它是�
   assert.ok(source.includes('--dsw-alias-label-primary-inverted'), '主按钮文字应使用可反转的对比色，不能写死 #fff')
 })
 
-test('回复页：沉默开关是可勾选的方框，并如实显示当前倾向', async () => {
+test('回复页：只保留沉默开关，不再展示当前倾向与概率规则', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-reply-'))
   const store = createStore({ dir })
   const credentials = { describe: async () => ({ configured: false }), set: async () => {}, unset: async () => {} }
@@ -362,11 +369,13 @@ test('回复页：沉默开关是可勾选的方框，并如实显示当前倾�
   // 标签页组件在根树里是「未展开的元素」，断言要摊平后再看。
   const rendered = JSON.stringify(nodes, (key, value) => (typeof value === 'function' ? `[fn:${key}]` : value))
   assert.ok(rendered.includes('允许对方不回复（推荐勾选）'), '勾选框文案必须是这句')
-  assert.ok(rendered.includes('合计'))
-  assert.ok(rendered.includes('本轮额外沉默概率'))
-  assert.ok(rendered.includes('45%'), '好感 -1 + 情绪 2 → 45%')
-  assert.ok(rendered.includes('只改运行时上下文'), '沉默开关要说明骰子只影响运行时上下文')
-  assert.ok(rendered.includes('系统提示词前缀不再整段失效'), '仍要如实提示缓存影响')
+  assert.ok(rendered.includes('回复方式'))
+  assert.equal(rendered.includes('当前倾向'), false)
+  assert.equal(rendered.includes('本轮额外沉默概率'), false)
+  assert.equal(rendered.includes('只改运行时上下文'), false)
+  assert.equal(rendered.includes('数据桶'), false)
+  assert.equal(rendered.includes('半角空格'), false)
+  assert.equal(rendered.includes('U+0020'), false)
 })
 
 test('语音页：文件选择框被隐藏并用自绘按钮触发（原生控件在深色下是白块）', async () => {
@@ -512,7 +521,7 @@ test('语音页：MiniMax 不把语气提示成「不生效」（它走 emotion 
   assert.equal(rendered.includes('undefined'), false)
 })
 
-test('表情包页：开关、目录、图片列表与「不联网」提示都在', async () => {
+test('表情包页：开关、目录与路径提示都在，不再列出文件名', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-sticker-client-'))
   const store = createStore({ dir })
   const credentials = { describe: async () => ({ configured: false }), set: async () => {}, unset: async () => {} }
@@ -525,17 +534,19 @@ test('表情包页：开关、目录、图片列表与「不联网」提示都�
   })
   const view = (await bridge.buildState()).value
   const { tree } = renderTab(view, 'sticker')
-  const nodes = flatten(tree)
-  const rendered = JSON.stringify(nodes, (key, value) => (typeof value === 'function' ? `[fn:${key}]` : value))
-  assert.ok(rendered.includes('启用表情包'))
-  assert.ok(rendered.includes('开心.png'), '要列出图片文件名')
-  assert.ok(rendered.includes('可读取：1 张'))
-  assert.ok(rendered.includes('联网获取：未开启'), '本版要如实说明不联网')
-  assert.equal(rendered.includes('undefined'), false)
+  const text = collectText(tree).join('\n')
+  assert.ok(text.includes('启用表情包'))
+  assert.ok(text.includes('可读取：1 张'))
+  assert.ok(text.includes('重新扫描'))
+  assert.equal(text.includes('开心.png'), false, '设置页不列出读取到的表情包')
+  assert.equal(text.includes('联网获取：未开启'), false)
+  assert.equal(text.includes('本版只支持本地文件夹'), false)
+  assert.equal(text.includes('workspace-write'), false)
+  assert.equal(text.includes('undefined'), false)
 })
 // ── 多用户 / 记忆复盘（0.4.0） ─────────────────────────────────────────────
 
-test('状态页：用户选择器、隔离说明与记忆复盘面板都在', async () => {
+test('状态页：聊天对象选择器、简单说明与记忆复盘面板都在', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-client-user-'))
   const store = createStore({ dir })
   const QQ = 'qqbot:1905946485:c2c:582605D2E15E279BE9829FCFEB285B17'
@@ -570,10 +581,15 @@ test('状态页：用户选择器、隔离说明与记忆复盘面板都在', as
   const nodes = flatten(tree)
   const text = collectText(tree).join('\n')
 
-  assert.ok(text.includes('数据用户'))
+  assert.ok(text.includes('聊天对象'))
   assert.ok(text.includes('QQ 用户 · 小明'))
-  assert.ok(text.includes('已隔离'))
-  assert.ok(text.includes('群聊按群隔离'))
+  assert.ok(text.includes('每个 QQ 好友或群的好感、情绪与记忆分开保存。'))
+  assert.equal(text.includes('数据用户'), false)
+  assert.equal(text.includes('已隔离'), false)
+  assert.equal(text.includes('隔离'), false)
+  assert.equal(text.includes('桶'), false)
+  assert.equal(text.includes('好感范围 -1…5'), false, '好感规则长说明只放在 README')
+  assert.equal(text.includes('空闲分析在普通对话里最多推到 3'), false)
   assert.ok(text.includes('记忆复盘'))
   assert.ok(text.includes('待复盘'))
   assert.ok(text.includes('立即复盘'))
@@ -585,7 +601,7 @@ test('状态页：用户选择器、隔离说明与记忆复盘面板都在', as
   assert.ok(selects.length >= 1, '至少要有用户下拉框')
 })
 
-test('状态页：没有 qqbot 映射时显示「本机桶」与缺失提示', async () => {
+test('状态页：没有 QQ 消息时只显示本机记录与简单提示', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-client-local-'))
   const store = createStore({ dir })
   const credentials = { describe: async () => ({ configured: false }), set: async () => {}, unset: async () => {} }
@@ -594,8 +610,11 @@ test('状态页：没有 qqbot 映射时显示「本机桶」与缺失提示', a
   const { tree } = renderTab(view, 'state')
   const text = collectText(tree).join('\n')
   assert.ok(text.includes('本机 / 未识别'))
-  assert.ok(text.includes('本机桶'))
-  assert.ok(text.includes('model-prefs.json'))
+  assert.ok(text.includes('还没有收到 QQ 消息'))
+  assert.equal(text.includes('本机桶'), false)
+  assert.equal(text.includes('桶'), false)
+  assert.equal(text.includes('model-prefs.json'), false)
+  assert.equal(text.includes('隔离'), false)
   assert.ok(text.includes('记忆复盘'))
   assert.equal(text.includes('undefined'), false)
 })

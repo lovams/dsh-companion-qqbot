@@ -137,7 +137,7 @@ stdin: {"text":"要念的文本","voice":"设置页的音色","tone":"语气指�
 ## 凭据与文件去向
 
 - **API-KEY 存在 DSH 凭据中心**，不写进配置文件、不回显、不进日志，设置页只显示「已配置 / 未配置」。
-- 每个脚本可以有独立 key；没填时回退到已配置的通用 key（`MIMO_API_KEY` / `QIANWEN_API_KEY` / `DASHSCOPE_API_KEY` / `MINIMAX_API_KEY`）。
+- 每个脚本只使用自己的专用 key（内置脚本各有独立的 `TTS_*_API_KEY`，自定义厂商按厂商分开存）；设置页不会再回退读取其他通用环境变量。
 - 语音**只生成不发送**：写进 `~/.dsh-qqbot/media/audio/`（QQ 发送白名单目录），再把路径交给模型，由模型自己调 `qqbot_send_file` 发出去。没有 QQ 插件时退回 `~/.dsh/companion-mode/audio/`。
 
 <details>
@@ -147,9 +147,9 @@ stdin: {"text":"要念的文本","voice":"设置页的音色","tone":"语气指�
 
 **参考音频**：支持 `wav / mp3 / m4a / ogg / flac / aac`，单文件 ≤10MB；MiMo 只接受 `wav / mp3`。参考音频只存一份，换脚本不用重传。它以 base64 存在 `audio-refs.json` 里（旧版内联在 `store.json` 的会自动迁出），**没有加密**，敏感素材请自行加密磁盘。
 
-**Qwen 克隆协议**没有风格指令字段，选它时 `tone` 会被忽略（设置页会提示）。想克隆又要有语气，用 `mimo2.5tts-clone`。**MiniMax 脚本**同理不做克隆：它只用系统音色，语气只能走 `emotion` 枚举。
+**Qwen 克隆协议**没有风格指令字段，选它时 `tone` 会被忽略。想克隆又要有语气，用 `mimo2.5tts-clone`。**MiniMax 脚本**同理不做克隆：它只用系统音色，语气只能走 `emotion` 枚举。
 
-**自定义厂商的语气**：JSON 模板只有出现 `{{tone}}` 才会发语气指令，否则 `tone` 对它是空操作（设置页会如实说明）；想让它支持语气，把指令字段写成 `"style": "{{tone}}"` 这一类即可。脚本适配器则会把语气指令放进 stdin 的 `tone` 字段，由脚本自己决定映射到厂商的哪个参数（比如 `emotion` / `style` / `instruction`），不使用就忽略。
+**自定义厂商的语气**：JSON 模板只有出现 `{{tone}}` 才会发语气指令，否则 `tone` 对它是空操作；想让它支持语气，把指令字段写成 `"style": "{{tone}}"` 这一类即可。脚本适配器则会把语气指令放进 stdin 的 `tone` 字段，由脚本自己决定映射到厂商的哪个参数（比如 `emotion` / `style` / `instruction`），不使用就忽略。
 
 **报「file_path 不在允许的目录内」**：正常不会遇到 —— 插件返回路径前会检查文件是否在 QQ 白名单目录里，越界会自动复制进去。真遇到就先重启 DSH 再发一次。
 
