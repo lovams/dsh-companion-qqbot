@@ -26,6 +26,15 @@ function mount(dir, extra = {}) {
   let intervalCallback
   let intervalMs
   const home = extra.home ?? path.join(os.tmpdir(), 'companion-no-qq-home')
+  const timerService = {
+    interval(callback, ms) {
+      intervalCallback = callback
+      intervalMs = ms
+      return () => {
+        intervalCallback = undefined
+      }
+    },
+  }
   const ctx = {
     logger: () => ({ info() {}, warn() {}, debug() {} }),
     effect(fn) {
@@ -33,7 +42,7 @@ function mount(dir, extra = {}) {
       effects.push(dispose)
       return dispose
     },
-    get: (key) => (extra.services ?? {})[key],
+    get: (key) => (extra.services ?? {})[key] ?? (key === 'timer' ? timerService : undefined),
     on(event, handler, options) {
       listeners.push({ event, handler, options })
       return () => {}
@@ -158,7 +167,7 @@ function promptText(mounted, context) {
 
 test('预设插件：导出形态', () => {
   assert.equal(name, 'companion-prompt')
-  assert.deepEqual(inject, ['systemPrompt', 'tools', 'timer'])
+  assert.deepEqual(inject, ['systemPrompt', 'tools'])
   assert.equal(typeof apply, 'function')
 })
 

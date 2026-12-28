@@ -103,14 +103,15 @@ test('终端工具保持关闭后台任务（避免聊天模式露出残缺能�
   }
 })
 
-test('DSH 版本范围覆盖已验证的 0.2.x 与 0.3.x', () => {
-  assert.equal(manifest.version, '0.4.6')
-  // `^0.2.2-rc.3` 只覆盖到 <0.3.0-0；宿主升到 0.3 后必须显式加 `^0.3.0-rc.1`，否则被判 incompatible-version。
-  assert.equal(manifest.engines.dsh, '^0.2.2-rc.3 || ^0.3.0-rc.1')
-  assert.equal(manifest.dsh.engines.dsh, '^0.2.2-rc.3 || ^0.3.0-rc.1')
+test('DSH 版本声明覆盖目标 prerelease；尚未验证版本不标 compatible', () => {
+  assert.equal(manifest.version, '0.4.7')
+  // `^0.3.0-rc.1` includes the 0.3.0 prerelease sequence; 0.4.0-rc.1 is exact.
+  assert.equal(manifest.engines.dsh, '^0.2.2-rc.3 || ^0.3.0-rc.1 || 0.4.0-rc.1')
+  assert.equal(manifest.dsh.engines.dsh, '^0.2.2-rc.3 || ^0.3.0-rc.1 || 0.4.0-rc.1')
   assert.equal(manifest.dsh.compatibility.dshReleases['0.3.0-rc.1'], 'compatible')
   assert.equal(manifest.dsh.compatibility.dshReleases['0.3.0-rc.2'], 'compatible')
   assert.equal(manifest.dsh.compatibility.dshReleases['0.2.3-alpha.4'], 'compatible')
   assert.equal(manifest.dsh.compatibility.dshReleases['0.2.2-rc.3'], 'compatible')
+  assert.equal(manifest.dsh.compatibility.dshReleases['0.4.0-rc.1'], 'unverified')
   assert.notEqual(manifest.dsh.compatibility.dshReleases['0.2.2-rc.1'], 'compatible')
 })

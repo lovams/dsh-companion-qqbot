@@ -23,6 +23,7 @@ import { migrateLegacyUsers } from './lib/migrate.js'
 import { runTick } from './lib/scheduler.js'
 import { appendTranscript } from './lib/session-events.js'
 import { createStore, resolveDataDir } from './lib/store.js'
+import { createInterval } from './lib/timer.js'
 import { createToolDiagnostics } from './lib/tools-diag.js'
 import { createTtsEngine, keyChain } from './lib/tts.js'
 import { activeBucketId } from './lib/prompt.js'
@@ -30,8 +31,8 @@ import { activeBucketId } from './lib/prompt.js'
 export const name = 'companion-mode'
 export { appendTranscript }
 
-/** 需要的能力：`timer` 是 ctx.interval 的门票；webServer 在下面用可选 inject 再取。 */
-export const inject = ['timer']
+/** 不把可选的 `timer` 服务写进硬注入；缺失时由 lib/timer.js 回退到 Node 定时器。webServer 在下面用可选 inject 再取。 */
+export const inject = []
 
 const MAX_SESSIONS = 500
 
@@ -328,7 +329,7 @@ export async function apply(ctx, config = {}) {
   }
 
   ctx.effect(() => {
-    const dispose = ctx.interval(() => {
+    const dispose = createInterval(ctx, () => {
       void tick()
     }, TICK_MS)
     // 启动即补跑一次：重启后若某会话早已超过阈值，不必再等一整分钟。

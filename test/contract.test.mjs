@@ -13,8 +13,8 @@ const manifest = JSON.parse(fs.readFileSync(new URL('../package.json', import.me
 test('宿主版本声明：顶层 engines 与 dsh.engines 必须一致', () => {
   assert.equal(typeof manifest.engines?.dsh, 'string')
   assert.equal(manifest.engines.dsh, manifest.dsh?.engines?.dsh)
-  // 0.3.0-rc.1 起 `^0.2.x` 的上界是 <0.3.0-0，必须显式加上 0.3 分支，否则宿主判 incompatible-version。
-  assert.match(manifest.engines.dsh, /^\^0\.2\.2-rc\.3 \|\| \^0\.3\.0-rc\.1$/)
+  // Include the 0.3.0 prerelease series and the explicitly requested 0.4.0-rc.1.
+  assert.match(manifest.engines.dsh, /^\^0\.2\.2-rc\.3 \|\| \^0\.3\.0-rc\.1 \|\| 0\.4\.0-rc\.1$/)
 })
 
 test('兼容性表包含当前验证版本且标为 compatible', () => {

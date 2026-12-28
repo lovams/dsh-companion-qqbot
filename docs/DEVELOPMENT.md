@@ -31,6 +31,7 @@ dsh-companion-qqbot/
     sticker.js           # 表情包：扫描目录、按名字选图、复制进发送目录
     store.js             # JSON 快照 + 会话日志 + 参考音频分文件 + 原子写/损坏容错
     timestamp.js         # QQ 用户消息时间戳（只追加，不破坏前缀缓存）
+    timer.js             # 可选的宿主 timer 服务，缺失时回退到 Node setInterval
     tones.js             # 13 种预制语气 + MiniMax emotion 映射
     tools-diag.js        # 全工具挂载自检：读活 agent 作用域里实际可见的工具名
     tts.js               # 5 个内置脚本 + 合成引擎（含 MiniMax 同步链路）

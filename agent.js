@@ -28,12 +28,13 @@ import { findSticker, prepareStickerFile, scanStickerDir, STICKER_TOOL_NAME, sti
 import { stampMessage } from './lib/timestamp.js'
 import { toneIds } from './lib/tones.js'
 import { createTtsEngine, keyChain } from './lib/tts.js'
+import { createInterval } from './lib/timer.js'
 import { nextActionText, ensureDeliverable, QQ_SEND_TOOL, resolveOutboundDir, qqPluginHome } from './lib/voice.js'
 
 export const name = 'companion-prompt'
 
-/** 需要 systemPrompt 注册片段，需要 tools 注册语音/表情包工具，`timer` 用于条件工具同步。 */
-export const inject = ['systemPrompt', 'tools', 'timer']
+/** 需要 systemPrompt 注册片段，需要 tools 注册语音/表情包工具；`timer` 是可选服务，缺失时回退到 Node 定时器。 */
+export const inject = ['systemPrompt', 'tools']
 
 /** 开关变化到工具注册/注销之间允许的最大延迟（毫秒）。 */
 const TOOL_SYNC_MS = 1000
@@ -530,7 +531,7 @@ export function apply(ctx, config = {}) {
   // 用户刚打开开关时，只靠 pre-step 会让下一步仍然看不到工具。
   ctx.effect(() => {
     syncTools()
-    const dispose = ctx.interval(syncTools, TOOL_SYNC_MS)
+    const dispose = createInterval(ctx, syncTools, TOOL_SYNC_MS)
     return () => {
       try {
         dispose?.()

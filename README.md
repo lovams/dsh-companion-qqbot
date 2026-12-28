@@ -1,6 +1,6 @@
 # 伴侣模式 · dsh-companion-qqbot
 
-[版本 0.4.6](docs/COMPATIBILITY.md) · 声明兼容 DSH `^0.2.2-rc.3 || ^0.3.0-0 || 0.4.0-rc.1`（0.3.x prerelease 全系列、0.4.0-rc.1）· 当前运行宿主 DSH 0.3.0-rc.2 · [安装](#安装) · [核心玩法](#核心玩法) · [全部文档](#文档) · [仓库](https://github.com/lovams/dsh-companion-qqbot) · [MIT 协议](./LICENSE)
+[版本 0.4.7](docs/COMPATIBILITY.md) · 声明兼容 DSH `^0.2.2-rc.3 || ^0.3.0-rc.1 || 0.4.0-rc.1`（0.3.0 prerelease 系列、0.4.0-rc.1）· [安装](#安装) · [核心玩法](#核心玩法) · [全部文档](#文档) · [仓库](https://github.com/lovams/dsh-companion-qqbot) · [MIT 协议](./LICENSE)
 
 给 [DeepSeek Harness](https://github.com/deepseek-ai)（下称 DSH）加一个**有人格、会记事**的聊天角色预设，与官方 QQ Bot 联动。
 
@@ -189,7 +189,7 @@
 | [安装与验收](docs/INSTALL.md) | 装之前的准备、界面 / 命令行 / 本地目录与 ZIP 安装、三步展开与装好后验收。 |
 | [更新、卸载与重置数据](docs/MAINTENANCE.md) | npm / GitHub 源更新、卸载、锁定版本与数据重置。 |
 | [故障排查](docs/TROUBLESHOOTING.md) | 原「出问题了」表格、常见排查、强装豁免与风险。 |
-| [兼容性](docs/COMPATIBILITY.md) | DSH 版本范围、历史验证记录、0.4.6 设置页精简、0.4.5 初始状态配置、0.4.4 修复与待验收项。 |
+| [兼容性](docs/COMPATIBILITY.md) | DSH 版本范围、历史验证记录、0.4.7 timer 服务回退修复、0.4.6 设置页精简、0.4.5 初始状态配置、0.4.4 修复与待验收项。 |
 | [功能清单](docs/FEATURES.md) | 完整功能表与逐项说明。 |
 | [使用与状态规则](docs/USAGE.md) | 设置页常用入口，以及好感、破裂、情绪、记忆、分析、沉默、时间戳规则。 |
 | [记忆复盘](docs/MEMORY-REVIEW.md) | 触发阈值、安全阀、失败退避、手动复盘与隐私。 |

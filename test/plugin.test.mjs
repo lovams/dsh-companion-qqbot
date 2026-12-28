@@ -13,7 +13,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { apply } from '../index.js'
+import { apply, inject } from '../index.js'
 import { createStore } from '../lib/store.js'
 
 const APP = '1905946485'
@@ -46,6 +46,12 @@ function fakeContext() {
   const routes = []
   const effects = []
   let interval
+  const timerService = {
+    interval(callback, ms) {
+      interval = { callback, ms }
+      return () => {}
+    },
+  }
   const ctx = {
     logger: () => ({ info() {}, warn() {}, error() {}, debug() {} }),
     effect(fn) {
@@ -76,12 +82,16 @@ function fakeContext() {
         effect: (fn) => fn(),
       })
     },
-    get() {
-      return undefined
+    get(key) {
+      return key === 'timer' ? timerService : undefined
     },
   }
   return { ctx, listeners, routes, effects, getInterval: () => interval }
 }
+
+test('宿主插件不强制依赖可选的 timer 服务', () => {
+  assert.equal(inject.includes('timer'), false)
+})
 
 const userEvent = (text, seq = 1, time = 2000) => ({
   type: 'user/message',

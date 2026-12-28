@@ -6,7 +6,7 @@
 
 | 需要 | 说明 |
 | --- | --- |
-| **DSH 0.2.2-rc.3 或更新（含 0.3.x）** | 0.3.0-rc.1（2026-12-13 核对）、0.2.3-alpha.4、0.2.2-rc.3（用户实测）已验证；当前运行宿主为 DSH 0.3.0-rc.2，0.4.3 的全工具模式已在活会话请求头确认，0.4.5 的初始状态配置与 0.4.4 的提示词分层、挂载自检与模板全文预览仍待重启后验收，详见[兼容性](./COMPATIBILITY.md)。`engines.dsh` 是 `^0.2.2-rc.3 \|\| ^0.3.0-rc.1`：0.2.x 走前一分支，0.3.x 走后一分支，两个分支都要在，否则宿主会按 SemVer 判 `incompatible-version`。0.2.2-rc.2 及更旧不在支持范围：rc.1 没有设置页所需的宿主路由 `auth` 准入，且预设还挂了 rc.1 不存在的 `@deepseek-ai/dsh-tool-office`。版本太低会装不上。 |
+| **DSH 0.2.2-rc.3 或更新（含 0.3.0 prerelease、0.4.0-rc.1）** | 0.3.0-rc.1（2026-12-13 核对）、0.2.3-alpha.4、0.2.2-rc.3（用户实测）已验证；其它声明版本未逐版验收，详见[兼容性](./COMPATIBILITY.md)。`engines.dsh` 是 `^0.2.2-rc.3 || ^0.3.0-rc.1 || 0.4.0-rc.1`：0.2.x 走前一分支，0.3.0 prerelease 系列走第二分支，0.4.0-rc.1 精确匹配。0.2.2-rc.2 及更旧不在支持范围：rc.1 没有设置页所需的宿主路由 `auth` 准入，且预设还挂了 rc.1 不存在的 `@deepseek-ai/dsh-tool-office`。 |
 | **Git** | **只有从 GitHub 源码安装才需要**；npm 安装不需要。Windows 装 [Git for Windows](https://git-scm.com/download/win)，装完在终端敲 `git --version` 能出版本号就行。 |
 | **pnpm** | **界面安装不需要**（DSH 自带包管理器）。只有 Web 版 / 命令行安装需要 `pnpm` 在 PATH 里。 |
 | **网络** | npm 安装要能访问 npm registry；GitHub 源码安装要能打开 GitHub。装不上大多数是网络或 Git 的问题，见[故障排查](./TROUBLESHOOTING.md)。 |
