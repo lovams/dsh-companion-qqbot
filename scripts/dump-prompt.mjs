@@ -100,7 +100,7 @@ if (options.sections) {
   process.stdout.write(`${buildSystemPromptText(snapshot, promptOptions)}\n`)
   process.stdout.write('\n===== 运行时上下文 · companion:runtime =====\n')
   process.stdout.write(`${buildRuntimeContextText(snapshot, promptOptions)}\n`)
-  process.stderr.write('# 0.2.x 没有 systemPrompt.context 时，这两部分会合并到 companion:preset。\n')
+  process.stderr.write('# 宿主没有 systemPrompt.context 时，这两部分会合并到 companion:preset。\n')
 }
 
 if (options.analysis) {
@@ -134,7 +134,7 @@ if (options.review) {
 if (options.tools) {
   // 用假 ctx 挂一次预设插件，把 ctx.tools.register 收到的定义截下来：
   // 这样打印的是代码里的原文，不用在文档里手抄一份。两个开关默认关闭，
-  // 0.2.3 起工具改为「开关打开才注册」，所以先往临时 store 里写一份打开的设置。
+  // 工具改为「开关打开才注册」，所以先往临时 store 里写一份打开的设置。
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-dump-'))
   const seed = createStore({ dir: tempDir })
   await seed.mutate((state) => {

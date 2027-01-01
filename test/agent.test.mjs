@@ -653,7 +653,7 @@ test('全工具模式：插件加载时从活的 agent 列表补登记（热重�
   assert.deepEqual(masks[0].filter, { deny: FULL_ONLY_TOOLS })
 })
 
-test('全工具模式：0.2.x 的 restrict 不接受未知工具名，遮罩只带当前存在的工具', () => {
+test('全工具模式：旧宿主 restrict 不接受未知工具名时，遮罩只带当前存在的工具', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-agent-tools-old-'))
   const mounted = mount(dir)
   const known = new Set(['subagent', 'plugin_manager', 'companion_speak'])

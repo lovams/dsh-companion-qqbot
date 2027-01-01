@@ -1808,13 +1808,13 @@ window.__ModuleLoader__.load({
               setDiagnosis(null)
               void run('tools.set', { full: value })
             },
-            label: '全工具模式（子 agent / workflow / 计划 / goal / todo / 后台任务 / 文档 / 技能 / 插件管理 / Cordis 检查等）',
+            label: '全工具模式（子 agent / 计划 / goal / todo / 后台任务 / 文档 / 技能 / 插件管理 / Cordis 检查等）',
           }),
           full
             ? h(
                 'p',
                 { style: { ...S.hint, color: C.warn } },
-                '开启后模型可以委派子 agent、运行 workflow、读写文档、管理插件；请只在你信任的会话里使用。',
+                '开启后模型可以委派子 agent、读写文档、管理插件；请只在你信任的会话里使用。',
               )
             : null,
           h(
@@ -1831,7 +1831,7 @@ window.__ModuleLoader__.load({
           h(
             'p',
             { style: S.hint },
-            '默认关闭时隐藏的工程向工具：子 agent、workflow、计划模式、goal、todo、后台任务、Office / 文档、技能、插件管理、Cordis 检查、ask_user_question、apply_patch 等。',
+            '默认关闭时隐藏的工程向工具：子 agent、计划模式、goal、todo、后台任务、文档、技能、插件管理、Cordis 检查、ask_user_question、apply_patch 等。',
           ),
         ),
         diagnosisPanel,

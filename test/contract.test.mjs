@@ -13,18 +13,19 @@ const manifest = JSON.parse(fs.readFileSync(new URL('../package.json', import.me
 test('宿主版本声明：顶层 engines 与 dsh.engines 必须一致', () => {
   assert.equal(typeof manifest.engines?.dsh, 'string')
   assert.equal(manifest.engines.dsh, manifest.dsh?.engines?.dsh)
-  // Include the 0.3.0 prerelease series and the explicitly requested 0.4.0-rc.1.
-  assert.match(manifest.engines.dsh, /^\^0\.2\.2-rc\.3 \|\| \^0\.3\.0-rc\.1 \|\| 0\.4\.0-rc\.1$/)
+  // Include the 0.3.0 prerelease series and 0.4.0-rc.x; 0.2.x is no longer supported.
+  assert.match(manifest.engines.dsh, /^\^0\.3\.0-rc\.1 \|\| \^0\.4\.0-rc\.1$/)
 })
 
 test('兼容性表包含当前验证版本且标为 compatible', () => {
   const releases = manifest.dsh?.compatibility?.dshReleases
   assert.equal(typeof releases, 'object')
   assert.equal(releases['0.3.0-rc.1'], 'compatible')
-  assert.equal(releases['0.2.3-alpha.4'], 'compatible')
-  assert.equal(releases['0.2.2-rc.3'], 'compatible')
+  assert.equal(releases['0.4.0-rc.2'], 'unverified')
+  assert.equal(releases['0.2.3-alpha.4'], undefined)
+  assert.equal(releases['0.2.2-rc.3'], undefined)
   assert.match(manifest.dsh.compatibility.note, /0\.3\.0-rc\.1/)
-  assert.match(manifest.dsh.compatibility.note, /0\.2\.2-rc\.3/)
+  assert.doesNotMatch(manifest.dsh.compatibility.note, /支持 0\.2\.2-rc\.3 起的 0\.2\.x/)
 })
 
 test('发布清单包含宿主入口、客户端入口与运行库', () => {

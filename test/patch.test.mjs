@@ -3,8 +3,8 @@
  *
  * 0.4.3 起预设为了「全工具模式」开关能即时生效，会挂载全部工程向工具插件；
  * 聊天模式由 `agent.js` 在 agent 作用域对 `FULL_ONLY_TOOLS` 加 deny。
- * 这里防止以后从 standard 预设复制时漏掉插件、漏掉 deny 名单，或把新包名
- * 无条件塞进旧宿主（应保留 !!js 包可用性保护）。
+ * 这里防止以后从 standard 预设复制时漏掉插件、漏掉 deny 名单，或把已经移除的
+ * workflow / 0.2.x 包重新挂回来。
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -20,8 +20,6 @@ const FULL_TOOL_PACKAGES = [
   '@deepseek-ai/dsh-plan-mode',
   '@deepseek-ai/dsh-tool-subagent-control',
   '@deepseek-ai/dsh-tool-subagent',
-  '@deepseek-ai/dsh-workflow-ptc',
-  '@deepseek-ai/dsh-tool-workflow',
   '@deepseek-ai/dsh-command-goal',
   '@deepseek-ai/dsh-tool-goal',
   '@deepseek-ai/dsh-tool-jobs',
@@ -31,7 +29,6 @@ const FULL_TOOL_PACKAGES = [
   '@deepseek-ai/dsh-tool-todo',
   '@deepseek-ai/dsh-tool-cordis',
   '@deepseek-ai/dsh-tool-document',
-  '@deepseek-ai/dsh-tool-office',
   '@deepseek-ai/dsh-plugin-manager/tools',
 ]
 
@@ -67,27 +64,22 @@ test('聊天模式的 deny 名单覆盖所有工程向工具', () => {
     'exit_plan_mode',
     'subagent',
     'subagent_fork',
-    'workflow',
     'ask_user_question',
     'todo_write',
     'cordis_inspect',
     'document_render',
     'document_convert',
     'document_recalculate',
-    'office_render',
-    'office_convert',
-    'office_recalculate',
     'plugin_manager',
   ]
   for (const name of expected) assert.ok(FULL_ONLY_TOOLS.includes(name), `FULL_ONLY_TOOLS 缺少 ${name}`)
 })
 
-test('新包名带旧宿主保护：tool-cordis / tool-document / tool-office 缺包时禁用', () => {
-  for (const id of ['tool-cordis', 'tool-document', 'tool-office']) {
-    const row = patch.slice(patch.indexOf(`id: ${id}`), patch.indexOf('- id: ', patch.indexOf(`id: ${id}`) + 4))
-    assert.match(row, /disabled: !!js/, `${id} 必须按宿主安装的包可用性决定是否启用`)
-    assert.match(row, /DSH_INSTALL_DIR/, `${id} 的保护应检查宿主安装目录`)
+test('已移除的 workflow 包与 0.2.x 的 tool-office 不再挂载', () => {
+  for (const name of ['@deepseek-ai/dsh-workflow-ptc', '@deepseek-ai/dsh-tool-workflow', '@deepseek-ai/dsh-tool-office']) {
+    assert.ok(!patch.includes(`name: '${name}'`), `预设不应再挂载 ${name}`)
   }
+  assert.ok(!patch.includes('workflowEngine'), '预设不应再隔离 workflowEngine')
 })
 
 test('预设声明 companion 预设 id，供 agent 作用域识别自己的会话', () => {
@@ -104,14 +96,14 @@ test('终端工具保持关闭后台任务（避免聊天模式露出残缺能�
 })
 
 test('DSH 版本声明覆盖目标 prerelease；尚未验证版本不标 compatible', () => {
-  assert.equal(manifest.version, '0.4.7')
-  // `^0.3.0-rc.1` includes the 0.3.0 prerelease sequence; 0.4.0-rc.1 is exact.
-  assert.equal(manifest.engines.dsh, '^0.2.2-rc.3 || ^0.3.0-rc.1 || 0.4.0-rc.1')
-  assert.equal(manifest.dsh.engines.dsh, '^0.2.2-rc.3 || ^0.3.0-rc.1 || 0.4.0-rc.1')
+  assert.equal(manifest.version, '0.4.8')
+  // `^0.3.0-rc.1` includes the 0.3.0 prerelease sequence; `^0.4.0-rc.1` includes 0.4.0-rc.x.
+  assert.equal(manifest.engines.dsh, '^0.3.0-rc.1 || ^0.4.0-rc.1')
+  assert.equal(manifest.dsh.engines.dsh, '^0.3.0-rc.1 || ^0.4.0-rc.1')
   assert.equal(manifest.dsh.compatibility.dshReleases['0.3.0-rc.1'], 'compatible')
   assert.equal(manifest.dsh.compatibility.dshReleases['0.3.0-rc.2'], 'compatible')
-  assert.equal(manifest.dsh.compatibility.dshReleases['0.2.3-alpha.4'], 'compatible')
-  assert.equal(manifest.dsh.compatibility.dshReleases['0.2.2-rc.3'], 'compatible')
   assert.equal(manifest.dsh.compatibility.dshReleases['0.4.0-rc.1'], 'unverified')
-  assert.notEqual(manifest.dsh.compatibility.dshReleases['0.2.2-rc.1'], 'compatible')
+  assert.equal(manifest.dsh.compatibility.dshReleases['0.4.0-rc.2'], 'unverified')
+  assert.equal(manifest.dsh.compatibility.dshReleases['0.2.2-rc.3'], undefined)
+  assert.equal(manifest.dsh.compatibility.dshReleases['0.2.3-alpha.4'], undefined)
 })

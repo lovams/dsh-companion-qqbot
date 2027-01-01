@@ -25,15 +25,14 @@ node scripts/dump-prompt.mjs --roll 0.5      # 指定本轮沉默骰子（默认
 所以打印的一定是代码里的原文，不需要在文档里手抄。
 
 0.3.x 已把动态内容交给 DSH 的运行时上下文；脚本默认按「系统提示词 / 运行时上下文」两层分开打印。
-0.2.x 没有 `systemPrompt.context()`，插件会自动把两层合并进 `companion:preset`，与 0.4.3 及更早版本的行为一致。
 
 ## 1. 五类注入点
 
 | 注入点 | 何时进请求 | 注册位置 |
 | --- | --- | --- |
-| 系统提示词片段 `companion:preset`（order `10250`，关掉插值） | 该预设在的会话，**每次**模型请求 | [agent.js](./agent.js) `ctx.systemPrompt.section({ ... text: () => buildSystemPromptText(...) })`；0.2.x 没有 context() 时回落到 `buildPromptText(...)` |
+| 系统提示词片段 `companion:preset`（order `10250`，关掉插值） | 该预设在的会话，**每次**模型请求 | [agent.js](./agent.js) `ctx.systemPrompt.section({ ... text: () => buildSystemPromptText(...) })` |
 | 运行时上下文 `companion:runtime`（order `300`，关掉插值，`required`） | 该预设在的会话，每次模型请求求值；DSH 只在内容变化时写入一条 user-role 快照 | [agent.js](./agent.js) `ctx.systemPrompt.context({ name: RUNTIME_CONTEXT_NAME, ... text: () => buildRuntimeContextText(...) })` |
-| 工具定义 `companion_speak` / `companion_sticker` | 对应开关打开、工具已注册时（见 §3） | [agent.js](./agent.js) `ctx.tools.register(def)`（0.2.3 起没有 `{ when }`，由 `syncTools()` 按开关注册/注销） |
+| 工具定义 `companion_speak` / `companion_sticker` | 对应开关打开、工具已注册时（见 §3） | [agent.js](./agent.js) `ctx.tools.register(def)`（没有 `{ when }`，由 `syncTools()` 按开关注册/注销） |
 | 空闲分析请求（独立 system + user 消息） | 会话空闲触发，默认 20 分钟一次 | [lib/analyzer.js](./lib/analyzer.js) `buildAnalysisMessages()` + `ANALYSIS_SYSTEM_PROMPT` |
 | 记忆复盘请求（独立 system + user 消息） | 该数据桶每新增 50 条记忆触发一次；也可在设置页手动触发 | [lib/analyzer.js](./lib/analyzer.js) `reviewBucket()` + `MEMORY_REVIEW_SYSTEM_PROMPT`（[lib/defaults.js](./lib/defaults.js)） |
 
@@ -68,13 +67,13 @@ node scripts/dump-prompt.mjs --roll 0.5      # 指定本轮沉默骰子（默认
 | `companion_speak` | `store.ui.voice.enabled === true` | `text`（必填）、`tone`（enum = [lib/tones.js](./lib/tones.js) 的 14 个 id，含 `none`） | [agent.js](./agent.js) `speakTool` |
 | `companion_sticker` | `store.ui.sticker.enabled === true && Boolean(dir)` | `name`（必填，来自提示词里的文件名） | [agent.js](./agent.js) `stickerTool` |
 
-0.2.3 起工具注册只有一个参数；插件挂载时同步一次、此后每秒对齐一次开关状态，
+工具注册只有一个参数；插件挂载时同步一次、此后每秒对齐一次开关状态，
 `agent/pre-step` 开头再兜底同步。关闭开关会调用 disposer 注销工具。
 
 两个工具的 description 都强调**只准备文件、不负责发送**：拿到 `file_path` 后必须由模型自己调
 `qqbot_send_file`（或非 QQ 会话用 `present`）。原因见 [HISTORY.md](./HISTORY.md) 第 2 节第 6 条。
 
-预设里还挂载了标准预设的工程向工具（子 agent / workflow / plan / goal / todo / job / 文档 / skill / plugin / cordis 等）。聊天模式下，`agent.js` 在**每个 agent 的作用域**用 `ctx.tools.restrict({ deny: FULL_ONLY_TOOLS })` 隐藏这些名字；`ui.tools.full === true` 时撤销遮罩。`FULL_ONLY_TOOLS` 定义在 [lib/defaults.js](./lib/defaults.js)。工具定义与 guidance 会随遮罩变化；某些工具插件用 `systemPrompt.section()` 注册的固定说明（如 `tool:goal`、`tool:workflow`）和技能目录不随工具限制消失，这是聊天模式仍可能看到的内容。
+预设里还挂载了标准预设的工程向工具（子 agent / plan / goal / todo / job / 文档 / skill / plugin / cordis 等）。聊天模式下，`agent.js` 在**每个 agent 的作用域**用 `ctx.tools.restrict({ deny: FULL_ONLY_TOOLS })` 隐藏这些名字；`ui.tools.full === true` 时撤销遮罩。`FULL_ONLY_TOOLS` 定义在 [lib/defaults.js](./lib/defaults.js)。工具定义与 guidance 会随遮罩变化；某些工具插件用 `systemPrompt.section()` 注册的固定说明（如 `tool:goal`）和技能目录不随工具限制消失，这是聊天模式仍可能看到的内容。
 
 设置页「工具 → 挂载自检」通过 [lib/tools-diag.js](./lib/tools-diag.js) 读取活 agent 的 `ctx.tools.getAll(agent)`，
 显示每个顶层伴侣会话当前真正可见的工具名。它只读，不调用工具，也不改开关。
@@ -138,7 +137,6 @@ DSH 只在运行时上下文内容变化时，于当前对话尾部追加一条 
 `FIXED_ITEM` 等常量改动后系统提示词会变一次 → 该会话下一次请求的前缀缓存会重算。
 
 **0.4.0 起：同一份模板、不同数据桶。** 同一张卡片的正文和规则对所有用户相同；状态块、记忆块按「当前会话所属用户」（`userKey::cardId`）从运行时上下文取，所以不同的 QQ 用户 / 群看到不同的状态与记忆。
-0.2.x 没有运行时上下文接口时会回落到单个系统片段，行为回到 0.4.3 及更早版本。
 
 ## 7. 改文案的流程
 

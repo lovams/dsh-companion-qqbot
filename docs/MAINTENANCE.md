@@ -33,8 +33,8 @@ dsh plugin --profile web add "github:lovams/dsh-companion-qqbot"
 
 - **更新不会动数据**：人设卡、好感、记忆、语音配置都在 `~/.dsh/companion-mode/`，卸载重装都不碰。
 - **0.4.0 升级会做一次数据整理**：`store.json` 升到 v3。旧版按卡片存的共享数据原样留在「本机」桶，另外尝试复制一份给最近活跃的**私聊**用户（没有会话证据时不猜，保持未分配；群不会成为目标）；旧会话记录补上用户身份，不丢弃。只复制不搬移，重复运行不会叠加（见[数据与隐私](./PRIVACY.md)）。
-- **想锁定版本**：npm 安装写 `dsh-companion-qqbot@0.4.5`；GitHub 安装写 `github:lovams/dsh-companion-qqbot#` 加**完整的 40 位提交号**，提交号从仓库的 Commits 页面复制。
-- 更新完**重启 DSH** 再验收。0.4.5 的初始状态配置，以及 0.4.4 的提示词分层、挂载自检与模板全文预览需要真实宿主重启后确认，见[兼容性](./COMPATIBILITY.md)。
+- **想锁定版本**：npm 安装写 `dsh-companion-qqbot@0.4.8`；GitHub 安装写 `github:lovams/dsh-companion-qqbot#` 加**完整的 40 位提交号**，提交号从仓库的 Commits 页面复制。
+- 更新完**重启 DSH** 再验收。0.4.8 的 workflow 挂载移除与预设加载修复需要真实宿主重启后确认，见[兼容性](./COMPATIBILITY.md)。
 
 ## 卸载
 

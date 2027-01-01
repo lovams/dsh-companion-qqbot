@@ -6,7 +6,7 @@
 
 | 需要 | 说明 |
 | --- | --- |
-| **DSH 0.2.2-rc.3 或更新（含 0.3.0 prerelease、0.4.0-rc.x）** | 0.3.0-rc.1（2026-12-13 核对）、0.2.3-alpha.4、0.2.2-rc.3（用户实测）已验证；其它声明版本未逐版验收，详见[兼容性](./COMPATIBILITY.md)。`engines.dsh` 是 `^0.2.2-rc.3 || ^0.3.0-rc.1 || ^0.4.0-rc.1`：0.2.x 走前一分支，0.3.0 prerelease 系列走第二分支，0.4.0-rc.x 走第三分支。0.2.2-rc.2 及更旧不在支持范围：rc.1 没有设置页所需的宿主路由 `auth` 准入，且预设还挂了 rc.1 不存在的 `@deepseek-ai/dsh-tool-office`。 |
+| **DSH 0.3.0-rc.1 或更新（含 0.4.0-rc.x；不再支持 0.2.x）** | 0.3.0-rc.1（2026-12-13 核对）已验证，0.4.0-rc.1 / rc.2 声明为 unverified，详见[兼容性](./COMPATIBILITY.md)。`engines.dsh` 是 `^0.3.0-rc.1 || ^0.4.0-rc.1`：0.3.0 prerelease 系列走前一分支，0.4.0-rc.x 走后一分支。0.2.x 及更旧不在支持范围；DSH 0.3.0-rc.3 已移除 workflow 工具，本插件的预设从 0.4.8 起也不再挂载。 |
 | **Git** | **只有从 GitHub 源码安装才需要**；npm 安装不需要。Windows 装 [Git for Windows](https://git-scm.com/download/win)，装完在终端敲 `git --version` 能出版本号就行。 |
 | **pnpm** | **界面安装不需要**（DSH 自带包管理器）。只有 Web 版 / 命令行安装需要 `pnpm` 在 PATH 里。 |
 | **网络** | npm 安装要能访问 npm registry；GitHub 源码安装要能打开 GitHub。装不上大多数是网络或 Git 的问题，见[故障排查](./TROUBLESHOOTING.md)。 |

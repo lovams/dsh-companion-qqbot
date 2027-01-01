@@ -63,7 +63,7 @@ test('挂载自检：没有 agents 服务时明确返回不可用', () => {
 test('挂载自检：只列当前预设的顶层会话，并识别工程向工具', () => {
   const companion = fakeAgent({
     id: 'c1',
-    tools: ['read', 'bash', 'apply_patch', 'todo_write', 'skill', 'workflow'],
+    tools: ['read', 'bash', 'apply_patch', 'todo_write', 'skill', 'subagent'],
   })
   const standard = fakeAgent({ id: 's1', preset: 'standard', tools: ['read', 'apply_patch'] })
   const child = fakeAgent({ id: 'c2', origin: 'subagent', tools: ['apply_patch'] })
@@ -80,7 +80,7 @@ test('挂载自检：只列当前预设的顶层会话，并识别工程向工�
   const [session] = result.sessions
   assert.equal(session.sessionId, 'c1')
   assert.equal(session.toolCount, 6)
-  assert.deepEqual(session.fullOnlyVisible, ['apply_patch', 'todo_write', 'skill', 'workflow'])
+  assert.deepEqual(session.fullOnlyVisible, ['apply_patch', 'todo_write', 'skill', 'subagent'])
   assert.equal(session.error, undefined)
 })
 
@@ -134,7 +134,7 @@ test('挂载自检：返回数量有上限，但 total 保持真实', () => {
 })
 
 test('FULL_ONLY_TOOLS 名单包含自检页会提示的几个代表工具', () => {
-  for (const name of ['apply_patch', 'todo_write', 'skill', 'workflow', 'subagent']) {
+  for (const name of ['apply_patch', 'todo_write', 'skill', 'subagent']) {
     assert.ok(FULL_ONLY_TOOLS.includes(name))
   }
 })

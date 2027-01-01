@@ -1,6 +1,6 @@
 # 伴侣模式 · dsh-companion-qqbot
 
-[版本 0.4.7](docs/COMPATIBILITY.md) · 声明兼容 DSH `^0.2.2-rc.3 || ^0.3.0-rc.1 || ^0.4.0-rc.1`（0.3.0 prerelease 系列、0.4.0-rc.x）· [安装](#安装) · [核心玩法](#核心玩法) · [全部文档](#文档) · [仓库](https://github.com/lovams/dsh-companion-qqbot) · [MIT 协议](./LICENSE)
+[版本 0.4.8](docs/COMPATIBILITY.md) · 声明兼容 DSH `^0.3.0-rc.1 || ^0.4.0-rc.1`（0.3.0 prerelease 系列、0.4.0-rc.x；不再支持 0.2.x）· [安装](#安装) · [核心玩法](#核心玩法) · [全部文档](#文档) · [仓库](https://github.com/lovams/dsh-companion-qqbot) · [MIT 协议](./LICENSE)
 
 给 [DeepSeek Harness](https://github.com/deepseek-ai)（下称 DSH）加一个**有人格、会记事**的聊天角色预设，与官方 QQ Bot 联动。
 
@@ -20,7 +20,7 @@
 
 ## 安装
 
-安装分三步。需要 DSH 0.2.2-rc.3 或更新；界面安装不需要 pnpm / Git。npm 安装最省事，插件页自带「更新」；想试 GitHub 最新提交才需要 Git，更新方式也不同。
+安装分三步。需要 DSH 0.3.0-rc.1 或更新；界面安装不需要 pnpm / Git。npm 安装最省事，插件页自带「更新」；想试 GitHub 最新提交才需要 Git，更新方式也不同。
 
 1. **装上插件**：左侧栏 **插件 → 添加插件** → 填 `dsh-companion-qqbot` → **安装** → **立即启用**。Web 版（命令行）：
 
@@ -164,15 +164,15 @@
 
 默认只向模型展示聊天向工具：终端、文件读写、文件检索、定时提醒、网页搜索 / 抓取、文件展示，以及按开关出现的语音与表情包工具。默认关闭全工具模式，保持聊天向工具集。
 
-在 **设置 → 伴侣模式 → 工具** 打开「全工具模式」后，伴侣预设像标准预设一样拥有完整工具：`subagent`、`subagent_fork`、`list_agents`、`wait_agent`、`send_message`、`workflow`、`exit_plan_mode`、`create_goal` / `get_goal` / `update_goal`、`todo_write`、`job_output` / `job_list` / `job_kill`、`document_render` / `document_convert` / `document_recalculate`（旧宿主为 `office_*`）、`skill`、`plugin_manager`、`cordis_inspect`、`ask_user_question`、`apply_patch` 等。这是全局开关：所有伴侣会话约 1 秒内同步，下一个模型步骤生效，不需要重启。
+在 **设置 → 伴侣模式 → 工具** 打开「全工具模式」后，伴侣预设像标准预设一样拥有完整工具：`subagent`、`subagent_fork`、`list_agents`、`wait_agent`、`send_message`、`exit_plan_mode`、`create_goal` / `get_goal` / `update_goal`、`todo_write`、`job_output` / `job_list` / `job_kill`、`document_render` / `document_convert` / `document_recalculate`、`skill`、`plugin_manager`、`cordis_inspect`、`ask_user_question`、`apply_patch` 等。这是全局开关：所有伴侣会话约 1 秒内同步，下一个模型步骤生效，不需要重启。
 
 同一页的 **检查当前挂载** 会列出运行中的伴侣会话实际可见的工具数，以及 `apply_patch` / `todo_write` / `skill` 等工程向工具是否出现；只读，不调用工具。
 
-- 关闭时，这些工程向工具由 agent 作用域的 deny 名单隐藏；全工具插件为了即时切换而挂载在预设里，因此聊天模式下少数插件自带的固定说明（例如 goal / workflow 用法段、技能目录）仍可能出现在提示词里。
+- 关闭时，这些工程向工具由 agent 作用域的 deny 名单隐藏；全工具插件为了即时切换而挂载在预设里，因此聊天模式下少数插件自带的固定说明（例如 goal 用法段、技能目录）仍可能出现在提示词里。
 - 终端工具的后台任务开关仍保持关闭（`enableRunInBackground: false`）。
 - 全工具模式不改变 DSH 的权限模式、审批策略或沙箱设置；写文件 / 执行命令仍受会话权限设置约束。`plugin_manager` 等强能力请只在信任的会话开启。
-- 0.4.3 新增的 `tool-document` / `tool-cordis` 等新包在旧宿主（如 0.2.2-rc.3）缺包时会自动禁用对应工具插件；0.2.x 会使用旧的 `tool-office`。
-- 0.4.3 的全工具模式已在当前宿主 DSH 0.3.0-rc.2 的真实会话请求头里确认（可见 `apply_patch` / `todo_write` / `skill` 等 35 个工具）；0.4.4 的提示词分层、自检与模板全文预览由离线用例覆盖，重启后可在工具页用「检查当前挂载」复核。
+- 0.4.8 起预设不再挂载 DSH 0.3.0-rc.3 已移除的 workflow / Ralph 工具；本版最低支持 DSH 0.3.0-rc.1，不再支持 0.2.x。
+- 0.4.3 的全工具模式曾在 DSH 0.3.0-rc.2 的真实会话请求头里确认（当时包含 `workflow`，0.4.8 已随宿主移除）；0.4.4 的提示词分层、自检与模板全文预览由离线用例覆盖，重启后可在工具页用「检查当前挂载」复核；0.4.8 的预设加载修复待 DSH 0.4.0-rc.2 重启验收。
 
 完整工具表、默认隐藏的工具与提示词开销见[工具集与全工具模式](docs/TOOLS.md)。
 
@@ -189,7 +189,7 @@
 | [安装与验收](docs/INSTALL.md) | 装之前的准备、界面 / 命令行 / 本地目录与 ZIP 安装、三步展开与装好后验收。 |
 | [更新、卸载与重置数据](docs/MAINTENANCE.md) | npm / GitHub 源更新、卸载、锁定版本与数据重置。 |
 | [故障排查](docs/TROUBLESHOOTING.md) | 原「出问题了」表格、常见排查、强装豁免与风险。 |
-| [兼容性](docs/COMPATIBILITY.md) | DSH 版本范围、历史验证记录、0.4.7 timer 服务回退修复、0.4.6 设置页精简、0.4.5 初始状态配置、0.4.4 修复与待验收项。 |
+| [兼容性](docs/COMPATIBILITY.md) | DSH 版本范围、历史验证记录、0.4.8 预设加载修复、0.4.7 timer 服务回退修复、0.4.6 设置页精简、0.4.5 初始状态配置、0.4.4 修复与待验收项。 |
 | [功能清单](docs/FEATURES.md) | 完整功能表与逐项说明。 |
 | [使用与状态规则](docs/USAGE.md) | 设置页常用入口，以及好感、破裂、情绪、记忆、分析、沉默、时间戳规则。 |
 | [记忆复盘](docs/MEMORY-REVIEW.md) | 触发阈值、安全阀、失败退避、手动复盘与隐私。 |
