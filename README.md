@@ -1,6 +1,6 @@
 # 伴侣模式 · dsh-companion-qqbot
 
-[版本 0.4.7](docs/COMPATIBILITY.md) · 声明兼容 DSH `^0.2.2-rc.3 || ^0.3.0-rc.1 || 0.4.0-rc.1`（0.3.0 prerelease 系列、0.4.0-rc.1）· [安装](#安装) · [核心玩法](#核心玩法) · [全部文档](#文档) · [仓库](https://github.com/lovams/dsh-companion-qqbot) · [MIT 协议](./LICENSE)
+[版本 0.4.7](docs/COMPATIBILITY.md) · 声明兼容 DSH `^0.2.2-rc.3 || ^0.3.0-rc.1 || ^0.4.0-rc.1`（0.3.0 prerelease 系列、0.4.0-rc.x）· [安装](#安装) · [核心玩法](#核心玩法) · [全部文档](#文档) · [仓库](https://github.com/lovams/dsh-companion-qqbot) · [MIT 协议](./LICENSE)
 
 给 [DeepSeek Harness](https://github.com/deepseek-ai)（下称 DSH）加一个**有人格、会记事**的聊天角色预设，与官方 QQ Bot 联动。
 
